@@ -288,7 +288,7 @@ def patch_craftlibs_clipboard(clone, meta, fetch_log):
     patched = 0
     for backend in hits:
         src_dir = os.path.dirname(os.path.dirname(os.path.dirname(backend)))
-        clip_rs = os.path.join(os.path.dirname(src_dir), "clipboard.rs")
+        clip_rs = os.path.join(src_dir, "src", "clipboard.rs")
         text = open(backend, encoding="utf-8").read()
         if "pub struct SystemClipboard" not in text:
             continue
