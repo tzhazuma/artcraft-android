@@ -66,7 +66,7 @@ EXTRA = {
             "patches/mailcraft-android/upstream/setup-winit-ime.sh",
         ],
     },
-    "pdfcraft": {"printcraft": True},
+    "pdfcraft": {"printcraft": True, "craftlibs_clipboard_android": True},
     "photocraft": {
         "crates_io_patches": [("trash", "../../patches/suite-stubs/trash-android")],
         "setup_scripts": ["ports/designcraft-android/upstream/setup-rfd-stub.sh"],
@@ -212,6 +212,115 @@ def ensure_crates_io_patch(cargo_path, crate, rel_path):
     text = text.replace("[patch.crates-io]", "[patch.crates-io]\n" + line, 1)
     open(cargo_path, "w", encoding="utf-8", newline="\n").write(text)
     log(f"added [patch.crates-io] {line}")
+
+
+ANDROID_CLIPBOARD_STUB = '''#[cfg(all(feature = "clipboard-system", target_os = "android"))]
+pub struct SystemClipboard {
+    unreadable: bool,
+}
+
+#[cfg(all(feature = "clipboard-system", target_os = "android"))]
+impl SystemClipboard {
+    /// A clipboard for Android: there is no cross-app clipboard integration in this build yet,
+    /// so every read is empty and every write reports that the clipboard is unavailable.
+    pub fn new() -> Self {
+        Self { unreadable: true }
+    }
+
+    pub fn decoder(self, _decode: impl Fn(&[u8]) -> Option<ClipboardImage> + Send + 'static) -> Self {
+        self
+    }
+
+    pub fn unreadable(&self) -> bool {
+        self.unreadable
+    }
+}
+
+#[cfg(all(feature = "clipboard-system", target_os = "android"))]
+impl Default for SystemClipboard {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(all(feature = "clipboard-system", target_os = "android"))]
+impl ClipboardBackend for SystemClipboard {
+    fn write(&mut self, _flavors: &[Flavor]) -> Result<usize, ClipboardError> {
+        Err(ClipboardError::Unavailable)
+    }
+
+    fn read(&mut self, _mimes: &[&str], _limit: u64) -> Result<Option<Flavor>, ClipboardError> {
+        Ok(None)
+    }
+
+    fn read_image(&mut self, _limit: u64) -> Result<Option<ClipboardImage>, ClipboardError> {
+        Ok(None)
+    }
+
+    fn read_files(&mut self, _limit: usize) -> Result<Option<Vec<PathBuf>>, ClipboardError> {
+        Ok(None)
+    }
+
+    fn has(&mut self, _mimes: &[&str]) -> bool {
+        false
+    }
+}
+'''
+
+
+def patch_craftlibs_clipboard(clone, meta, fetch_log):
+    """craft-libs `craft-platform`'s clipboard-system feature has no Android backend: its
+    `offer/unix.rs` needs `wl_clipboard_rs` and arboard's Wayland/X11 formats, neither available
+    on Android. Cargo does not let a `[patch]` override a git dependency easily, so fetch the git
+    checkouts with `cargo fetch`, then edit the craft-platform source in cargo's checkout in
+    place: gate the arboard/offer code off Android and append a compiling no-op SystemClipboard.
+    """
+    env = os.environ.copy()
+    env["RUSTUP_TOOLCHAIN"] = "stable"
+    log("craft-platform: cargo fetch (to materialise git checkouts)")
+    r = run(["cargo", "fetch"], cwd=clone, env=env, log_path=fetch_log)
+    if r.returncode != 0:
+        warn(f"craft-platform: cargo fetch failed (rc={r.returncode}); clipboard patch skipped")
+        meta["craftlibs_clipboard_patch"] = "fetch-failed"
+        return
+    cargo_home = os.environ.get("CARGO_HOME") or os.path.expanduser("~/.cargo")
+    hits = glob.glob(os.path.join(cargo_home, "git", "checkouts", "*", "*", "crates", "platform", "src", "clipboard", "backend.rs"))
+    patched = 0
+    for backend in hits:
+        src_dir = os.path.dirname(os.path.dirname(os.path.dirname(backend)))
+        clip_rs = os.path.join(os.path.dirname(src_dir), "clipboard.rs")
+        text = open(backend, encoding="utf-8").read()
+        if "pub struct SystemClipboard" not in text:
+            continue
+        if 'target_os = "android"' in text:
+            log(f"craft-platform: already patched at {src_dir}")
+            patched += 1
+            continue
+        anchor = '#[cfg(all(feature = "clipboard-system", not(target_arch = "wasm32")))]'
+        n = text.count(anchor)
+        if n == 0:
+            warn(f"craft-platform: anchor not found in {backend}")
+            continue
+        text = text.replace(anchor, '#[cfg(all(feature = "clipboard-system", not(target_arch = "wasm32"), not(target_os = "android")))]')
+        if not text.endswith("\n"):
+            text += "\n"
+        text += "\n// Android-port: a compiling no-op SystemClipboard (no cross-app clipboard on Android).\n" + ANDROID_CLIPBOARD_STUB
+        open(backend, "w", encoding="utf-8", newline="\n").write(text)
+        if os.path.isfile(clip_rs):
+            ctext = open(clip_rs, encoding="utf-8").read()
+            old_mod = '#[cfg(all(feature = "clipboard-system", not(target_arch = "wasm32")))]\nmod offer;'
+            new_mod = '#[cfg(all(feature = "clipboard-system", not(target_arch = "wasm32"), not(target_os = "android")))]\nmod offer;'
+            if old_mod in ctext:
+                open(clip_rs, "w", encoding="utf-8", newline="\n").write(ctext.replace(old_mod, new_mod, 1))
+            elif "not(target_os = \"android\")" not in ctext:
+                warn(f"craft-platform: offer mod cfg anchor not found in {clip_rs}")
+        patched += 1
+        log(f"craft-platform: patched clipboard for Android in {src_dir} ({n} cfg gates + stub)")
+    if patched == 0:
+        warn("craft-platform: no craft-platform checkout found to patch")
+        meta["craftlibs_clipboard_patch"] = "no-checkout"
+    else:
+        meta["craftlibs_clipboard_patch"] = f"patched x{patched}"
 
 
 def setup_printcraft(clone, overlay, meta):
@@ -422,6 +531,9 @@ def main():
         repl_results.append(f"{rel_path}: applied x{count}")
     if repl_results:
         meta["replacements"] = repl_results
+
+    if extra.get("craftlibs_clipboard_android"):
+        patch_craftlibs_clipboard(clone, meta, setup_log)
 
     pkg_toml = read_toml(os.path.join(dest, "Cargo.toml"))
     pkg_name = pkg_toml["package"]["name"]
