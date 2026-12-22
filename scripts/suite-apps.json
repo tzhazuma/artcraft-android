@@ -1,0 +1,21 @@
+{
+  "release_repo": "tzhazuma/artcraft-android",
+  "release_tag": "v2026.12.22",
+  "apps": [
+    {"app": "photocraft",  "repo": "storytold/photocraft",   "overlay": "patches/photocraft-android",  "clone": "photocraft",   "pkg_dir": "photocraft-android"},
+    {"app": "vectorcraft", "repo": "storytold/vectorcraft",  "overlay": "ports/vectorcraft-android",   "clone": "vectorcraft",  "pkg_dir": "vectorcraft-android"},
+    {"app": "filmcraft",   "repo": "storytold/filmcraft",    "overlay": "patches/filmcraft-android",   "clone": "filmcraft",    "pkg_dir": "filmcraft-android"},
+    {"app": "lightcraft",  "repo": "storytold/lightcraft",   "overlay": "patches/lightcraft-android",  "clone": "lightcraft",   "pkg_dir": "lightcraft-android"},
+    {"app": "pdfcraft",    "repo": "storytold/pdfcraft",     "overlay": "patches/printcraft-android",  "clone": "printcraft",   "pkg_dir": "printcraft-android"},
+    {"app": "effectcraft", "repo": "storytold/effectcraft",  "overlay": "patches/effectcraft-android", "clone": "effectcraft",  "pkg_dir": "effectcraft-android"},
+    {"app": "designcraft", "repo": "storytold/designcraft",  "overlay": "ports/designcraft-android",   "clone": "designcraft",  "pkg_dir": "designcraft-android"},
+    {"app": "figcraft",    "repo": "storytold/figcraft",     "overlay": "ports/figcraft-android",      "clone": "figcraft",     "pkg_dir": "figcraft-android"},
+    {"app": "wordcraft",   "repo": "storytold/wordcraft",    "overlay": "ports/wordcraft-android",     "clone": "wordcraft",    "pkg_dir": "wordcraft-android"},
+    {"app": "soundcraft",  "repo": "storytold/soundcraft",   "overlay": "ports/soundcraft-android",    "clone": "soundcraft",   "pkg_dir": "soundcraft-android"},
+    {"app": "deckcraft",   "repo": "storytold/deckcraft",    "overlay": "ports/deckcraft-android",     "clone": "deckcraft",    "pkg_dir": "deckcraft-android"},
+    {"app": "cadcraft",    "repo": "storytold/cadcraft",     "overlay": "ports/cadcraft-android",      "clone": "cadcraft",     "pkg_dir": "cadcraft-android"},
+    {"app": "gridcraft",   "repo": "storytold/gridcraft",    "overlay": "ports/gridcraft-android",     "clone": "gridcraft",    "pkg_dir": "gridcraft-android"},
+    {"app": "solidcraft",  "repo": "tangency-labs/solidcraft","overlay": "ports/solidcraft-android",    "clone": "solidcraft",   "pkg_dir": "solidcraft-android"},
+    {"app": "mailcraft",   "repo": "UCSLabs/mailcraft",      "overlay": "ports/mailcraft-android",     "clone": "mailcraft",    "pkg_dir": "mailcraft-shell-android"}
+  ]
+}

@@ -1,0 +1,154 @@
+name: Build ArtCraft suite apps from latest upstream
+
+# Rebuilds all 15 ArtCraft suite apps (everything on the homepage except the launcher, plus
+# gridcraft) at their latest upstream release tags, cross-compiled for Android arm64-v8a, and
+# uploads each green APK into the shared suite release as
+#   <catalog_id>-<upstream version>-android-arm64.apk
+# then refreshes SHA256SUMS.txt on that release.
+#
+# Re-run only the apps that failed with app_filter, e.g. "photocraft,filmcraft,solidcraft".
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Suite release tag the APKs are uploaded into"
+        type: string
+        default: "v2026.12.22"
+      app_filter:
+        description: "Comma-separated catalog ids to build (empty = all 15)"
+        type: string
+        default: ""
+      upstream_tags:
+        description: 'Optional JSON map app -> upstream tag override (e.g. {"photocraft":"v0.24.6"}); default latest release'
+        type: string
+        default: "{}"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: suite-latest-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          APP_FILTER: ${{ inputs.app_filter }}
+          UPSTREAM_TAGS: ${{ inputs.upstream_tags }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          manifest = json.load(open("scripts/suite-apps.json"))
+          filt = [s.strip() for s in (os.environ.get("APP_FILTER") or "").split(",") if s.strip()]
+          try:
+              overrides = json.loads(os.environ.get("UPSTREAM_TAGS") or "{}")
+          except Exception as exc:
+              raise SystemExit(f"upstream_tags is not valid JSON: {exc}")
+          known = {a["app"] for a in manifest["apps"]}
+          if filt:
+              unknown = sorted(set(filt) - known)
+              if unknown:
+                  raise SystemExit(f"unknown apps in app_filter: {unknown}")
+          apps = [a for a in manifest["apps"] if not filt or a["app"] in filt]
+          if not apps:
+              raise SystemExit("app_filter selected no apps")
+          include = []
+          for a in apps:
+              entry = dict(a)
+              entry["tag"] = overrides.get(a["app"], "latest")
+              include.append(entry)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write("matrix=" + json.dumps({"include": include}) + "\n")
+              f.write("count=" + str(len(include)) + "\n")
+          print(f"planned {len(include)} app(s): " + ", ".join(a["app"] for a in include))
+          PY
+
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 15
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ARTCRAFT_HOME: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install NDK 28.2 and SDK packages
+        run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "platforms;android-35" "build-tools;36.0.0" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Rust stable (aarch64-linux-android) and cargo-ndk
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          rustup target add --toolchain stable aarch64-linux-android
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk --locked --version 4.1.2
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Restore cargo registry/git cache for ${{ matrix.app }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-${{ matrix.app }}-${{ matrix.tag }}-${{ github.run_id }}
+          restore-keys: |
+            cargo-${{ matrix.app }}-${{ matrix.tag }}-
+            cargo-${{ matrix.app }}-
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.1"
+
+      - name: Gradle Maven mirror init script (avoids Maven Central 429)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp scripts/maven-mirror.gradle ~/.gradle/init.d/maven-mirror.gradle
+
+      - name: Build, verify and publish ${{ matrix.app }}
+        id: build
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          UPSTREAM_TAG: ${{ matrix.tag }}
+        run: |
+          set -uo pipefail
+          mkdir -p out
+          python3 scripts/build-one-suite-app.py \
+            --app "${{ matrix.app }}" \
+            --tag "$UPSTREAM_TAG" \
+            --release-tag "$RELEASE_TAG" \
+            --out-dir out
+
+      - name: Upload APK, metadata and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-${{ matrix.app }}
+          path: out/*
+          if-no-files-found: ignore
+          retention-days: 14
