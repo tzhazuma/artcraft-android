@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T17:52:00Z",
+  "generatedAt": "2026-12-22T18:50:00Z",
   "agent": "artcraft15",
   "releaseRepo": "tzhazuma/artcraft-android",
   "releaseTag": "v2026.12.22",
@@ -13,15 +13,15 @@
       "catalogId": "photocraft",
       "upstreamTag": "v0.24.6",
       "status": "failed",
-      "notes": "Overlay shell still on the old Services API: 0.24.6 removed pick_open/pick_open_paths/pick_save/encode_png/load_prefs/save_prefs (now files/file_panels/settings hooks), Recovered gone, Panels fields changed (color/properties/layers). Needs overlay port.",
-      "runId": 51121448961
+      "notes": "Overlay ported to 0.24.6 Services (commit edd7bfe): drop pick_open/pick_open_paths/pick_save/encode_png, ImportFn takes ImportOptions, recover -> Recoverable, Box<PhotocraftApp>; rfd + trash stubs. Run 51135551618 in progress.",
+      "runId": 51135551618
     },
     {
       "catalogId": "vectorcraft",
       "upstreamTag": "v0.27.0",
       "status": "failed",
-      "notes": "nusb has no Android backend: driver drops android from the USB cfgs in crates/cut/src/device.rs -> upstream no-USB fallback. Build now reaches the overlay shell, which is still on the 0.12-era API (FilePick, Services.pick_open/pick_save, ControlRequest, WordApp-style logic/raw_input_hook): needs a port to the 0.27 craft-runtime entry like wordcraft.",
-      "runId": 51122662069
+      "notes": "Overlay ported to the 0.27 craft-runtime entry (commit 12429c3); driver drops android from the nusb USB cfgs -> upstream no-USB fallback. Run 51133630010 in progress.",
+      "runId": 51133630010
     },
     {
       "catalogId": "filmcraft",
@@ -49,7 +49,8 @@
       "catalogId": "pdfcraft",
       "upstreamTag": "v0.23.2",
       "status": "failed",
-      "notes": "Blocked upstream-side: 0.23.2 enables craft-libs platform-clipboard-system; craft-platform offer/unix.rs (cfg(all(unix, not(macos)))) needs wl_clipboard_rs + arboard set_html/set, neither available on Android. ui-egui.patch no longer applies (dialogs moved to craft facade; 0 direct rfd::FileDialog sites remain)."
+      "notes": "Driver patches craft-libs craft-platform after cargo fetch (commit ba2eea7): gate offer/unix off Android, no-op SystemClipboard stub; rfd/arboard crates.io stubs; ui-egui.patch replaced by mechanical fd.rs seam. Run 51136437479 in progress.",
+      "runId": 51136437479
     },
     {
       "catalogId": "effectcraft",
@@ -77,13 +78,12 @@
       "catalogId": "figcraft",
       "upstreamTag": "v0.21.0",
       "status": "success",
-      "notes": "Published once from run 51111939576 (figcraft-0.21.0-android-arm64.apk) but the asset disappeared from the release during 17:41-17:56 alongside cadcraft/deckcraft; restored copies were re-uploaded for cadcraft/deckcraft from workflow artifacts, figcraft is being rebuilt by run 51131992734.",
+      "notes": "Rebuilt in run 51131992734 (success); asset present in v2026.12.22.",
       "assetName": "figcraft-0.21.0-android-arm64.apk",
       "sizeBytes": 105827119,
       "sha256": "7d55099101e8a6f85c90e3e6ac84b59494212339af288d142d2af0816b9dbfaa",
       "assetUrl": "https://github.com/tzhazuma/artcraft-android/releases/download/v2026.12.22/figcraft-0.21.0-android-arm64.apk",
-      "inSuiteFeed": true,
-      "runId": 51131992734
+      "inSuiteFeed": true
     },
     {
       "catalogId": "wordcraft",
@@ -141,7 +141,7 @@
       "catalogId": "solidcraft",
       "upstreamTag": "v0.69.1",
       "status": "building",
-      "notes": "Driver excludes Android from the new QuickJS/TypeScript feature (crates/script, upstream ts/unavailable.rs fallback), resolving rquickjs-sys. Earlier run was killed by a GitHub runner shutdown signal; rerun 51128737944 in progress.",
+      "notes": "Driver excludes Android from the QuickJS/TypeScript dep in crates/script (upstream unavailable.rs fallback). Rerun 51128737944 in progress (long cold compile).",
       "runId": 51128737944
     },
     {
