@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use photocraft_ui_egui::{OsEvent, Recovered, Services};
+use photocraft_ui_egui::{OsEvent, Recoverable, Services};
 
 use crate::saf::{self, Sources};
 
@@ -117,6 +117,7 @@ fn guard<T>(what: &str, f: impl FnOnce() -> Result<T, String>) -> Result<T, Stri
 /// Start the SAF picker in the background; the picked (already copied) paths are queued for the
 /// app's next frame. Returns immediately — the hook's caller gets "no files" and the ordinary
 /// `open_paths` path runs when the file arrives.
+#[allow(dead_code)]
 fn spawn_pick(saf: Saf, paths: Paths, incoming: Incoming) {
     std::thread::spawn(move || {
         let picked = saf::pick_media(saf.activity, &paths.data, std::time::Duration::from_secs(300));
@@ -139,6 +140,7 @@ fn spawn_pick(saf: Saf, paths: Paths, incoming: Incoming) {
 
 /// Ask where a save/export should land, wait for the app to finish writing the scratch file, then
 /// publish it there. Nothing is lost when the user cancels: the file stays in the export directory.
+#[allow(dead_code)]
 fn spawn_publish(saf: Saf, scratch: String) {
     std::thread::spawn(move || {
         let title = scratch.rsplit('/').next().unwrap_or("PhotoCraft").to_owned();
@@ -194,7 +196,15 @@ fn recovery_services(dir: Option<PathBuf>) -> Services {
         })),
         recover: Some(Box::new(move || {
             let found = with_store(&s3, |s| s.recover()).unwrap_or_default();
-            found.into_iter().map(|(e, doc)| Recovered { key: e.info.key, path: e.info.original_path, doc }).collect()
+            found
+                .into_iter()
+                .map(|(e, doc)| {
+                    let key = e.info.key.clone();
+                    let name = e.info.document_name.clone();
+                    let path = e.info.original_path.clone();
+                    Recoverable { key, name, path, load: Box::new(move || Ok(doc)) }
+                })
+                .collect()
         })),
         adopt_autosave: Some(Box::new(move |id: u64, key: &str| {
             let _ = with_store(&s4, |s| s.adopt(id, key));
@@ -220,34 +230,6 @@ pub fn services(paths: &Paths, saf: &Saf, incoming: &Incoming) -> Services {
         log::warn!("photocraft-android: cannot create {}: {e}", config.display());
     }
     let prefs_file = config.join("preferences.json");
-
-    // File ▸ Open (and every command that reads one file): the picker runs in the background and
-    // the picked paths come back through `os_events`, so both hooks answer "nothing" now.
-    let pick_open = {
-        let (saf, paths, incoming) = (saf.clone(), paths.clone(), incoming.clone());
-        Box::new(move || -> Option<(String, Result<Vec<u8>, String>)> {
-            spawn_pick(saf.clone(), paths.clone(), incoming.clone());
-            None
-        }) as photocraft_ui_egui::PickOpenFn
-    };
-    let pick_open_paths = {
-        let (saf, paths, incoming) = (saf.clone(), paths.clone(), incoming.clone());
-        Box::new(move || -> Option<Vec<String>> {
-            spawn_pick(saf.clone(), paths.clone(), incoming.clone());
-            None
-        }) as photocraft_ui_egui::PickOpenPathsFn
-    };
-
-    // Save and Save As: the app writes a scratch file in the export directory; the watcher asks
-    // where it should land and publishes it there once it is complete.
-    let pick_save = {
-        let (saf, dir) = (saf.clone(), paths.exports.clone());
-        Box::new(move |suggested: &str| -> Option<String> {
-            let scratch = export_path(&dir, suggested);
-            spawn_publish(saf.clone(), scratch.clone());
-            Some(scratch)
-        }) as photocraft_ui_egui::PickSaveFn
-    };
 
     // Every document write goes through here: crash-safe (temp file + fsync + rename), and a
     // document the user opened from their own storage is written back to it as well.
@@ -286,7 +268,7 @@ pub fn services(paths: &Paths, saf: &Saf, incoming: &Incoming) -> Services {
     Services {
         // The engine's own importer and exporter: the desktop, the CLI, the web build and Android
         // all decode and encode through `photocraft_io`.
-        import: Some(Box::new(|name: &str, bytes: &[u8]| {
+        import: Some(Box::new(|name: &str, bytes: &[u8], _opts: &photocraft_io::ImportOptions| {
             guard("Open", || photocraft_io::import(name, bytes).map(|r| (r.document, r.warnings)).map_err(|e| e.to_string()))
         })),
         export: Some(Box::new(|doc: &photocraft_doc::Document, path: &str, settings: &photocraft_ui_egui::ExportSettings| {
@@ -302,15 +284,7 @@ pub fn services(paths: &Paths, saf: &Saf, incoming: &Incoming) -> Services {
             opts.xmp = if settings.xmp_all { photocraft_io::XmpEmbed::All } else { photocraft_io::XmpEmbed::None };
             guard("Export", || photocraft_io::export(doc, path, &opts).map(|r| (r.bytes, r.warnings)).map_err(|e| e.to_string()))
         })),
-        pick_open: Some(pick_open),
-        pick_open_paths: Some(pick_open_paths),
-        pick_save: Some(pick_save),
         write: Some(write),
-        // Screenshots (`ui.screenshot`) and `ui.render` encode here.
-        encode_png: Some(Box::new(|w: u32, h: u32, rgba: &[u8]| {
-            let img = photocraft_codecs::Image::from_u8(w, h, photocraft_codecs::ChannelLayout::Rgba, rgba.to_vec()).map_err(|e| e.to_string())?;
-            photocraft_codecs::encode(&img, photocraft_codecs::Format::Png, &photocraft_codecs::EncodeOptions::default()).map_err(|e| e.to_string())
-        })),
         // Preferences live in the app's private config directory, written crash-safely.
         load_prefs: Some(Box::new(move || std::fs::read_to_string(&read_prefs).ok())),
         save_prefs: Some(Box::new(move |text: &str| {

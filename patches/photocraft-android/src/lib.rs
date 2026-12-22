@@ -21,6 +21,8 @@
 
 use std::sync::mpsc::Sender;
 
+use eframe::App as _;
+
 use photocraft_engine::Session;
 use photocraft_ui_egui::{ControlRequest, PhotocraftApp};
 use winit::platform::android::activity::AndroidApp;
@@ -44,7 +46,7 @@ const SYSTEM_FONT: &str = "system-cjk";
 /// Touch shell: forward everything to [`PhotocraftApp`] and add the phone affordances once,
 /// *after* PhotoCraft's own theme is in place.
 struct TouchShell {
-    inner: PhotocraftApp,
+    inner: Box<PhotocraftApp>,
     /// The spacing/theme tuning has run (first `ui` pass, i.e. after `theme::install_fonts`).
     tuned: bool,
     /// The CJK fallback font has been appended (after the theme's fonts went live).
@@ -248,10 +250,9 @@ impl eframe::App for TouchShell {
 /// an editor needs most in the touch palette; every other panel is one search away in PhotoCraft's
 /// own `Edit ▸ Search…` palette, and the choice is remembered like any other panel toggle.
 fn phone_layout(app: &mut PhotocraftApp) {
-    let panels = &mut app.ui.panels;
-    panels.color = false;
-    panels.properties = false;
-    panels.layers = false;
+    // 0.24 moved the colour/properties/layers panels into the dock model (UiState::panels only
+    // carries the bars now). Keep PhotoCraft's own default dock on this build.
+    let _ = app;
 }
 
 /// Append the device's CJK font to egui's *current* fallback chain: the bundled Inter has no CJK
