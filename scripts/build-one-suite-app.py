@@ -49,6 +49,11 @@ EXTRA = {
     },
     "vectorcraft": {
         "setup_scripts": ["ports/designcraft-android/upstream/setup-rfd-stub.sh"],
+        # nusb 0.2.9 has no Android backend (list_devices is cfg'd out), but vectorcraft-cut's
+        # device.rs lists android beside linux/macos/windows for the USB cutter code. Dropping
+        # android from those cfg lists sends Android to the crate's own "no USB on this system"
+        # fallback (serial/network cutters still work via serialport).
+        "replacements_all": [("crates/cut/src/device.rs", 'target_os = "android", ', "")],
     },
     "wordcraft": {
         "setup_scripts": ["ports/designcraft-android/upstream/setup-rfd-stub.sh"],
@@ -400,6 +405,21 @@ def main():
         open(fpath, "w", encoding="utf-8", newline="\n").write(text.replace(old_text, new_text, 1))
         log(f"replacement applied: {rel_path}")
         repl_results.append(f"{rel_path}: applied")
+    for rel_path, old_text, new_text in extra.get("replacements_all", []):
+        fpath = os.path.join(clone, rel_path)
+        if not os.path.isfile(fpath):
+            warn(f"replacement(all): file missing {rel_path}")
+            repl_results.append(f"{rel_path}: missing")
+            continue
+        text = open(fpath, encoding="utf-8").read()
+        count = text.count(old_text)
+        if count == 0:
+            warn(f"replacement(all) anchor not found in {rel_path} (upstream changed again)")
+            repl_results.append(f"{rel_path}: anchor missing")
+            continue
+        open(fpath, "w", encoding="utf-8", newline="\n").write(text.replace(old_text, new_text))
+        log(f"replacement applied to {rel_path} ({count} occurrences)")
+        repl_results.append(f"{rel_path}: applied x{count}")
     if repl_results:
         meta["replacements"] = repl_results
 
