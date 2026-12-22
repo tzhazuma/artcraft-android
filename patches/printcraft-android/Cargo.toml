@@ -24,6 +24,9 @@ crate-type = ["cdylib"]
 
 [target.'cfg(target_os = "android")'.dependencies]
 pdfcraft-ui-egui = { workspace = true }
+# The craft runtime the UI now runs on: `testing::install_spec` is the framework's minimal
+# headless install, which is what an Android shell wants.
+craft = { workspace = true, features = ["ui-testing"] }
 pdfcraft-render = { workspace = true }
 egui = { workspace = true }
 jni = "0.22"

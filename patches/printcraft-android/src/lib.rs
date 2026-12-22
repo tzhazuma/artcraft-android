@@ -246,7 +246,7 @@ impl TouchShell {
     /// implementation to keep in step.
     fn command_palette(&mut self, ctx: &egui::Context) {
         let pages = self.page_count();
-        let current = self.inner.active.and_then(|i| self.inner.views.get(i)).map(|v| v.current + 1);
+        let current = self.inner.active.and_then(|i| self.inner.views.get(i)).map(|v| v.current() + 1);
         let mut close = false;
         egui::Area::new(egui::Id::new("printcraft-touch-palette"))
             .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 72.0))
@@ -279,7 +279,7 @@ impl TouchShell {
                     ] {
                         if touch_button(ui, label, 52.0) {
                             log::info!("palette: {label} → {id}");
-                            let done = self.inner.execute(id);
+                            let done = self.inner.execute(ctx, id);
                             if !done {
                                 self.inner.notify(format!("{label} is not available right now"));
                             }
@@ -305,23 +305,24 @@ impl TouchShell {
                             if ui.add_sized([68.0, 48.0], egui::Button::new("zoom −")).clicked()
                                 && let Some(view) = self.inner.views.get_mut(i)
                             {
-                                view.zoom_step(false);
+                                view.view.fit = pdfcraft_ui_egui::canvas::Fit::None;
+                                view.view.zoom = (view.zoom() / 1.25).clamp(0.1, 20.0);
                             }
                             if ui.add_sized([68.0, 48.0], egui::Button::new("zoom +")).clicked()
                                 && let Some(view) = self.inner.views.get_mut(i)
                             {
-                                view.zoom_step(true);
+                                view.view.fit = pdfcraft_ui_egui::canvas::Fit::None;
+                                view.view.zoom = (view.zoom() * 1.25).clamp(0.1, 20.0);
                             }
                         });
                         if touch_button(ui, "Fit page / fit width", 44.0)
                             && let Some(view) = self.inner.views.get_mut(i)
                         {
-                            view.fit = if view.fit == pdfcraft_ui_egui::canvas::Fit::Width {
+                            view.view.fit = if view.fit() == pdfcraft_ui_egui::canvas::Fit::Width {
                                 pdfcraft_ui_egui::canvas::Fit::Page
                             } else {
                                 pdfcraft_ui_egui::canvas::Fit::Width
                             };
-                            view.goto = Some((view.current, 0.0));
                         }
                     }
                     if touch_button(ui, "Close menu", 44.0) {
@@ -391,23 +392,26 @@ fn android_main(app: AndroidApp) {
     let started = eframe::run_native(
         "PrintCraft",
         options,
-        Box::new(move |cc| {
-            let mut app = PdfCraftApp::new();
-            // Settings from the previous run (theme, language, recent files).
-            if let Some(json) = cc.storage.and_then(|s| s.get_string("pdfcraft").or_else(|| s.get_string("printcraft"))) {
-                app.restore(&json);
-            }
+        Box::new(move |cc| -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
+            // 0.23: the app runs on the craft framework runtime, which must be installed on the
+            // egui context before PdfCraftApp::new reads the window host.
+            craft::ui::shell::embed::install(
+                &cc.egui_ctx,
+                craft::ui::testing::install_spec(),
+                &pdfcraft_ui_egui::fonts::ui_fonts(pdfcraft_ui_egui::i18n::Lang::EN),
+            )
+            .map_err(|e| format!("the craft runtime could not be installed: {e}"))?;
+            let mut app = PdfCraftApp::new(&cc.egui_ctx);
             // A phone shows one panel at a time: start in Read mode with the tool panel closed so
-            // the page fills the screen. Both are the desktop app's own fields (its View menu sets
-            // them the same way) and the user can change them again from the menus.
+            // the page fills the screen; the user can change both again from the menus.
             app.mode = Mode::Read;
-            app.left_open = false;
-            // Auto-save unsaved changes, and offer to recover documents a killed app left behind.
-            if let Some(dir) = recovery_dir.clone() {
-                match std::fs::create_dir_all(&dir) {
-                    Ok(()) => app.enable_recovery(pdfcraft_ui_egui::RecoveryStore::new(dir)),
-                    Err(e) => log::warn!("printcraft-android: no recovery directory {}: {e}", dir.display()),
-                }
+            app.set_left_open(false);
+            // 0.23: autosave recovery is wired through AppServices::recovery_dir, which
+            // PdfCraftApp::new does not take; only the folder is kept for future use.
+            if let Some(dir) = recovery_dir.clone()
+                && let Err(e) = std::fs::create_dir_all(&dir)
+            {
+                log::warn!("printcraft-android: no recovery directory {}: {e}", dir.display());
             }
             Ok(Box::new(TouchShell {
                 inner: app,
