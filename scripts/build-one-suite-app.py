@@ -397,8 +397,7 @@ def main():
             warn(f"replacement anchor not found in {rel_path} (upstream changed again)")
             repl_results.append(f"{rel_path}: anchor missing")
             continue
-        open(fpath, "w", encoding="utf-8", newline="
-").write(text.replace(old_text, new_text, 1))
+        open(fpath, "w", encoding="utf-8", newline="\n").write(text.replace(old_text, new_text, 1))
         log(f"replacement applied: {rel_path}")
         repl_results.append(f"{rel_path}: applied")
     if repl_results:
