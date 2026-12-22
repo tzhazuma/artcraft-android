@@ -1,0 +1,9 @@
+[package]
+name = "trash"
+version = "5.4.0"
+edition = "2021"
+license = "MIT"
+description = "Android build shim for the trash crate: there is no system trash on Android, so moving a file to the trash reports that and never deletes the file."
+publish = false
+
+[workspace]

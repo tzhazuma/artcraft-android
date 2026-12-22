@@ -47,6 +47,9 @@ EXTRA = {
         ],
     },
     "pdfcraft": {"printcraft": True},
+    "photocraft": {
+        "crates_io_patches": [("trash", "../../patches/suite-stubs/trash-android")],
+    },
 }
 
 WARNINGS = []
@@ -355,6 +358,9 @@ def main():
 
     if extra.get("printcraft"):
         setup_printcraft(clone, overlay, meta)
+
+    for crate_name, rel_path in extra.get("crates_io_patches", []):
+        ensure_crates_io_patch(os.path.join(clone, "Cargo.toml"), crate_name, rel_path)
 
     if extra.get("setup_scripts"):
         run_setup_scripts(clone, extra["setup_scripts"], meta, setup_log)

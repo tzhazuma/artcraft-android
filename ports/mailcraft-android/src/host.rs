@@ -70,11 +70,11 @@ pub fn services(activity: usize, data_dir: PathBuf, ctx: &Context) -> Services {
         let ctx = dialog_ctx.clone();
         let (activity, open_dir, save_dir) = (dialog_activity, open_dir.clone(), save_dir.clone());
         let spawned = std::thread::Builder::new().name("file-dialog".into()).spawn(move || {
-            let answer = match request {
+            let answer: Option<Vec<String>> = match request {
                 FileDialogRequest::Open { purpose } => {
                     let paths = saf::pick_media(activity, &open_dir, saf::PICK_TIMEOUT);
                     log::info!("mailcraft-android: picked {} path(s) to {purpose}", paths.len());
-                    paths.into_iter().next()
+                    if paths.is_empty() { None } else { Some(paths) }
                 }
                 FileDialogRequest::Save { name } => {
                     let leaf = safe_leaf(&name);
@@ -85,7 +85,7 @@ pub fn services(activity: usize, data_dir: PathBuf, ctx: &Context) -> Services {
                         // The app writes the file after this answer is taken; the copy to the
                         // destination the owner chose starts when it stops growing.
                         saf::publish_when_written(activity, path.clone());
-                        Some(path)
+                        Some(vec![path])
                     } else {
                         None
                     }
@@ -141,13 +141,21 @@ pub fn services(activity: usize, data_dir: PathBuf, ctx: &Context) -> Services {
         background(&sign_in_ctx, "sign-in", move || sign_in(&ctx, activity, request))
     }));
     let test_ctx = ctx.clone();
-    services.test_account = Some(Box::new(move |account, secret| {
-        background(&test_ctx, "account check", move || mailcraft_net::test_account(&account, &secret).map_err(|e| e.to_string()))
+    // 0.18: the host is also given the outgoing server's own password, when it has one, and
+    // answers with a translatable text.
+    services.test_account = Some(Box::new(move |account, secret, outgoing_secret: Option<String>| {
+        background(&test_ctx, "account check", move || {
+            let result: Result<(), mailcraft_i18n::Text> = mailcraft_net::test_account_with(
+                &account, &secret, outgoing_secret.as_deref(),
+            )
+            .map_err(|e| e.to_string().into());
+            result
+        })
     }));
     // A picture a message keeps on the web, once the owner asked for that message's pictures. The
     // address is the message's choice; `fetch` checks where it leads before going there.
     let picture_ctx = ctx.clone();
-    services.pictures = Some(Box::new(move |url: String| {
+    services.pictures = Some(Box::new(move |url: String, _allowed: bool| {
         background(&picture_ctx, "picture", move || mailcraft_net::pictures::fetch(&url).map_err(|e| e.to_string()))
     }));
 
