@@ -144,10 +144,6 @@ pub fn services(activity: usize, data_dir: PathBuf, ctx: &Context) -> Services {
     services.test_account = Some(Box::new(move |account, secret| {
         background(&test_ctx, "account check", move || mailcraft_net::test_account(&account, &secret).map_err(|e| e.to_string()))
     }));
-    let mx_ctx = ctx.clone();
-    services.lookup_mx = Some(Box::new(move |domain: String| {
-        background(&mx_ctx, "mail exchangers", move || mailcraft_net::lookup_mx(&domain).map_err(|e| e.to_string()))
-    }));
     // A picture a message keeps on the web, once the owner asked for that message's pictures. The
     // address is the message's choice; `fetch` checks where it leads before going there.
     let picture_ctx = ctx.clone();
@@ -268,28 +264,18 @@ fn sign_in_with(request: SignInRequest, open_page: &dyn Fn(&str) -> bool) -> Res
         let asked = mailcraft_net::oauth::sign_in_for_favorites(&request.oauth, &request.email, &open, &request.cancel);
         return asked.map_err(|refusal| unopened(favorites_refusal(refusal)));
     }
-    if request.graph && request.shared && request.shared_calendars {
-        let asked = mailcraft_net::oauth::sign_in_for_shared_calendars(&request.oauth, &request.email, &open, &request.cancel);
-        return asked.map_err(|refusal| unopened(favorites_refusal(refusal)));
-    }
-    if request.graph && request.shared && request.shared_send {
-        let asked = mailcraft_net::oauth::sign_in_for_shared_send(&request.oauth, &request.email, &open, &request.cancel);
-        return asked.map_err(|refusal| unopened(favorites_refusal(refusal)));
-    }
-    if request.graph && request.tasks {
-        let asked = mailcraft_net::oauth::sign_in_for_tasks(&request.oauth, &request.email, &open, &request.cancel);
-        return asked.map_err(|refusal| unopened(favorites_refusal(refusal)));
-    }
-    if request.graph && request.shared_calendars {
-        let asked = mailcraft_net::oauth::sign_in_for_opened_calendars(&request.oauth, &request.email, &open, &request.cancel);
-        return asked.map_err(|refusal| unopened(favorites_refusal(refusal)));
-    }
-    if request.graph && request.shared {
-        let asked = mailcraft_net::oauth::sign_in_for_shared(&request.oauth, &request.email, &open, &request.cancel);
+    if request.graph && request.sync {
+        let asked = mailcraft_net::oauth::sign_in_for_sync(&request.oauth, &request.email, request.mail_write, &open, &request.cancel);
         return asked.map_err(|refusal| unopened(favorites_refusal(refusal)));
     }
     let on_the_page = |endpoints: &Endpoints| {
-        let asked = mailcraft_net::oauth::sign_in_explained(endpoints, &request.oauth, &request.email, &open, &request.cancel);
+        let asked = if request.oauth.provider == mailcraft_model::OAuthProvider::Google {
+            mailcraft_net::oauth::sign_in_google_explained_at(endpoints, &request.oauth, &request.client_secret, &request.email, &open, &request.cancel)
+        } else if request.oauth.provider == mailcraft_model::OAuthProvider::Custom {
+            mailcraft_net::oauth::sign_in_custom_explained(&request.oauth, &request.client_secret, &request.email, &open, &request.cancel)
+        } else {
+            mailcraft_net::oauth::sign_in_explained(endpoints, &request.oauth, &request.email, &open, &request.cancel)
+        };
         asked.map_err(|end| {
             let (how, said) = match end {
                 SignInEnd::Approval => ("an administrator has to approve the application first", NEEDS_APPROVAL.to_string()),
@@ -308,7 +294,14 @@ fn sign_in_with(request: SignInRequest, open_page: &dyn Fn(&str) -> bool) -> Res
         return on_the_page(&Endpoints::for_resource(&request.oauth, resource));
     }
     if !request.refresh.is_empty() {
-        match mailcraft_net::oauth::refresh(&request.oauth, &request.refresh) {
+        let refreshed = if request.oauth.provider == mailcraft_model::OAuthProvider::Google {
+            mailcraft_net::oauth::refresh_google_at(&Endpoints::of(&request.oauth), &request.oauth, &request.client_secret, &request.refresh)
+        } else if request.oauth.provider == mailcraft_model::OAuthProvider::Custom {
+            mailcraft_net::oauth::refresh_custom(&request.oauth, &request.client_secret, &request.refresh)
+        } else {
+            mailcraft_net::oauth::refresh(&request.oauth, &request.refresh)
+        };
+        match refreshed {
             Ok(tokens) => return Ok(tokens),
             Err(e) if e.is_refused_sign_in() => {}
             Err(e) => return Err(e.to_string()),
@@ -318,7 +311,7 @@ fn sign_in_with(request: SignInRequest, open_page: &dyn Fn(&str) -> bool) -> Res
         return Err(format!("The sign-in for {} has run out. Use Send/Receive to sign in again.", request.email));
     }
     if request.mail_only {
-        let mail = Endpoints { consent: String::new(), lesser: String::new(), ..Endpoints::of(&request.oauth) };
+        let mail = Endpoints { consent: String::new(), fewer: String::new(), lesser: String::new(), ..Endpoints::of(&request.oauth) };
         return on_the_page(&mail);
     }
     on_the_page(&Endpoints::of(&request.oauth))

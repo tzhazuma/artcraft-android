@@ -265,6 +265,9 @@ fn services(
     let open_dir = data_dir.clone();
     let save_dir = data_dir;
     Services {
+        // Added upstream in 0.21: multiple-file picking and an exit hook; this shell has neither.
+        pick_open_many: None,
+        at_exit: None,
         pick_open: Some(Box::new(move |purpose: &str, _exts: &[&str]| {
             let command = match purpose {
                 "session.open" => "session.open",

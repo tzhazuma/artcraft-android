@@ -35,6 +35,9 @@ EXTRA = {
     "solidcraft": {
         "setup_scripts": ["patches/solidcraft-android/upstream/setup-arboard-stub.sh"],
     },
+    "wordcraft": {
+        "setup_scripts": ["ports/designcraft-android/upstream/setup-rfd-stub.sh"],
+    },
     "soundcraft": {"root_patch": "patches/soundcraft-menu-bar.patch"},
     "cadcraft": {"root_patch": "patches/cadcraft-menu-bar.patch"},
     "mailcraft": {
@@ -371,7 +374,24 @@ def main():
 
     cargo_log = os.path.join(out_dir, f"{app_short}-cargo.log")
     env = os.environ.copy()
-    env["RUSTFLAGS"] = f"--remap-path-prefix={os.path.expanduser('~')}=/build --remap-path-prefix={clone}=/src"
+    # Upstream rust-toolchain.toml files pin a toolchain without the Android rust-std target, so
+    # build with the runner's stable (which has aarch64-linux-android installed).
+    env["RUSTUP_TOOLCHAIN"] = "stable"
+    # cpal on Android links -laaudio; NDK r28 ships the stub only for some API levels (not 31).
+    # A stub with the right SONAME satisfies the link; on-device the system library is loaded.
+    stub_dir = os.path.join(ROOT, ".linker-stubs", "aarch64-linux-android")
+    os.makedirs(stub_dir, exist_ok=True)
+    aaudio_stub = os.path.join(stub_dir, "libaaudio.so")
+    if not os.path.isfile(aaudio_stub):
+        ndk = env.get("ANDROID_NDK_HOME") or env.get("ANDROID_NDK_ROOT") or os.path.expanduser("~/android-sdk/ndk/28.2.13676358")
+        clang = os.path.join(ndk, "toolchains", "llvm", "prebuilt", "linux-x86_64", "bin", "clang")
+        if os.path.isfile(clang):
+            rs = run([clang, "--target=aarch64-linux-android31", "-shared", "-x", "c", "/dev/null",
+                      "-Wl,-soname,libaaudio.so", "-o", aaudio_stub])
+            if rs.returncode != 0:
+                warn("could not build libaaudio.so linker stub")
+    env["RUSTFLAGS"] = (f"--remap-path-prefix={os.path.expanduser('~')}=/build --remap-path-prefix={clone}=/src"
+                        f" -C link-arg=-L{stub_dir}")
     env.setdefault("CARGO_BUILD_JOBS", "4")
     cargo_cmd = ["cargo", "ndk", "-t", "arm64-v8a", "-o", f"apps/{pkg_dir}/jniLibs", "build",
                  *profile_args, "-p", pkg_name]

@@ -36,3 +36,4 @@ dmg/
 # MailCraft's upstream clone (reproducible from github.com/UCS-Care-Group/mailcraft);
 # the Android work lives in ports/ and patches/.
 /src/mailcraft/
+.linker-stubs/

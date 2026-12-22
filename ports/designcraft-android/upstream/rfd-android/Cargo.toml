@@ -19,6 +19,7 @@ raw-window-handle = "0.6.2"
 # crate never links a desktop dialog backend.
 [features]
 default = []
+file-handle-inner = []
 xdg-portal = []
 gtk3 = []
 wayland = []

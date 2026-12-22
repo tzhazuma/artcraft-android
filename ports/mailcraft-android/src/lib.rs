@@ -111,7 +111,6 @@ fn android_main(app: AndroidApp) {
                 app.autosave = kept.is_some();
                 // An ordinary start on a mailbox nobody has set up yet begins with adding an account.
                 app.offer_setup = true;
-                app.auto_sync = true;
                 if let Some(path) = kept.clone() {
                     host::attach_saver(&mut app, &build_ctx, &path);
                 }

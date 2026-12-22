@@ -1,7 +1,11 @@
+// Settings-level Maven Central mirror (Google-hosted) to avoid repo.maven.apache.org 429s.
+// Deliberately no project-level repositories: the overlay settings.gradle use
+// RepositoriesMode.FAIL_ON_PROJECT_REPOS and reject repositories added by an init script.
 settingsEvaluated { settings ->
     settings.pluginManagement.repositories {
         maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
         google()
+        gradlePluginPortal()
         mavenCentral()
     }
     try {
@@ -11,17 +15,5 @@ settingsEvaluated { settings ->
             mavenCentral()
         }
     } catch (Exception ignored) {
-    }
-}
-allprojects {
-    buildscript {
-        repositories {
-            maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
-            google()
-        }
-    }
-    repositories {
-        maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
-        google()
     }
 }
