@@ -27,9 +27,9 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: suite-latest-${{ github.ref }}
-  cancel-in-progress: false
+# No workflow-level concurrency group: a newer pending run replaces an older pending run in
+# GitHub Actions, which silently cancelled focused re-runs while a full matrix was still going.
+# Publication is per-asset (--clobber on our own filename) and safe across overlapping runs.
 
 jobs:
   plan:
