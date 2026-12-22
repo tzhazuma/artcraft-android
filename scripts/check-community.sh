@@ -19,15 +19,36 @@ MANIFEST="$ROOT/src/craft-launcher/crates/core/catalog.toml"
 CATALOG="$ROOT/src/craft-launcher/crates/core/src/catalog.rs"
 
 ids=""
+# Launcher 0.20+ publishes the canonical catalog online (crates/core/catalog.toml no longer exists
+# in upstream craft-launcher). Prefer the live manifest (or CRAFT_CATALOG_TOML override / cached
+# download) and fall back to a local clone only if offline.
+ROOT="${ARTCRAFT_CHECK_ROOT:-$ROOT}"
+LIVE_CACHE="${CRAFT_CATALOG_CACHE:-${TMPDIR:-/tmp}/launcher-catalog-live.toml}"
+if [ -n "${CRAFT_CATALOG_TOML:-}" ] && [ -f "$CRAFT_CATALOG_TOML" ]; then
+  MANIFEST="$CRAFT_CATALOG_TOML"
+elif [ "${CHECK_COMMUNITY_OFFLINE:-0}" != "1" ] && command -v curl >/dev/null 2>&1; then
+  if curl -fsSL --max-time 20 "https://getartcraft.com/launcher-catalog.toml" -o "$LIVE_CACHE.tmp" 2>/dev/null && grep -q '^\[\[apps\]\]' "$LIVE_CACHE.tmp"; then
+    mv "$LIVE_CACHE.tmp" "$LIVE_CACHE"
+    MANIFEST="$LIVE_CACHE"
+  else
+    rm -f "$LIVE_CACHE.tmp"
+    [ -s "$LIVE_CACHE" ] && MANIFEST="$LIVE_CACHE"
+  fi
+fi
+
 if [ -f "$MANIFEST" ]; then
   ids=$(awk '
-    # Emit BEFORE clearing: a combined "clear then emit" rule always emitted nothing, because the
-    # clear ran first and the guard saw the id it had just blanked.
-    /^\[\[apps\]\]/ && id != "" && kind == "community" { print id }
-    /^\[\[apps\]\]/ { id=""; kind="" }
-    /^id = "/    { gsub(/^id = "|"$/, ""); id=$0 }
-    /^kind = "/  { gsub(/^kind = "|"$/, ""); kind=$0 }
-    END { if (id != "" && kind == "community") print id }
+    /^\[\[apps\]\][[:space:]]*$/ {
+      if (in_app && id != "" && kind == "community") print id
+      in_app=1; id=""; kind=""; next
+    }
+    /^\[/ {
+      if (in_app && id != "" && kind == "community") print id
+      in_app=0; id=""; kind=""; next
+    }
+    in_app && /^id = "/   { gsub(/^id = "|"$/, ""); id=$0 }
+    in_app && /^kind = "/ { gsub(/^kind = "|"$/, ""); kind=$0 }
+    END { if (in_app && id != "" && kind == "community") print id }
   ' "$MANIFEST" | awk '!seen[$0]++')
 elif [ -f "$CATALOG" ]; then
   ids=$(awk '
@@ -48,7 +69,7 @@ fi
 
 missing=0
 for id in $ids; do
-  if [ -d "$ROOT/ports/$id-android" ]; then
+  if [ -d "$ROOT/ports/$id-android" ] || [ -d "$ROOT/patches/$id-android" ]; then
     printf '%-14s ported\n' "$id"
   else
     printf '%-14s NOT PORTED\n' "$id"

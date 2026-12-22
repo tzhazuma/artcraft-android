@@ -2816,3 +2816,12 @@ Fillet / MODEL > MODIFY —— IME 补丁在上游自己 vendor 的 winit 上同
 `pm list packages` 只剩 `work.mailcraft.android`。
 
 **install-pending 清空。**
+
+## 2026-12-22 上游目录对齐（check-community.sh）
+
+上游 `craft-launcher` 0.20+ 移除了本地 `crates/core/catalog.toml` 路径，改用在线签名目录 `https://getartcraft.com/launcher-catalog.toml`。本轮更新 `scripts/check-community.sh`：
+
+- 默认拉取在线 `launcher-catalog.toml`（失败回退本地缓存或原 `crates/core/catalog.toml`/`catalog.rs`；支持 `CRAFT_CATALOG_TOML` 与 `CHECK_COMMUNITY_OFFLINE=1`）。
+- 同时识别 `ports/<id>-android` 与 `patches/<id>-android` 两种覆盖层目录。
+- 实测当前在线目录社区应用为 `solidcraft`、`mailcraft`、`notecraft`：`notecraft`（上游 `AlienTechSoftware/notecraft`）尚未移植，脚本正确报告 `NOT PORTED` 并返回退出码 10；补齐目录后返回 0（临时 fixture 双分支测试通过）。
+- 其余上游版本核对与完整跟踪见 `tzhazuma/android-ports` 每日中央上游跟踪工作流。本轮未声称重编全部 16 个 ArtCraft APK。
