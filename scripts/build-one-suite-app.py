@@ -42,12 +42,8 @@ EXTRA = {
             ),
             (
                 "crates/script/src/ts/mod.rs",
-                '#[cfg(not(any(all(target_os = "windows", target_arch = "x86"), target_os = "freebsd")))]
-mod run;
-#[cfg(any(all(target_os = "windows", target_arch = "x86"), target_os = "freebsd"))]',
-                '#[cfg(not(any(all(target_os = "windows", target_arch = "x86"), target_os = "freebsd", target_os = "android")))]
-mod run;
-#[cfg(any(all(target_os = "windows", target_arch = "x86"), target_os = "freebsd", target_os = "android"))]',
+                '#[cfg(not(any(all(target_os = "windows", target_arch = "x86"), target_os = "freebsd")))]\nmod run;\n#[cfg(any(all(target_os = "windows", target_arch = "x86"), target_os = "freebsd"))]',
+                '#[cfg(not(any(all(target_os = "windows", target_arch = "x86"), target_os = "freebsd", target_os = "android")))]\nmod run;\n#[cfg(any(all(target_os = "windows", target_arch = "x86"), target_os = "freebsd", target_os = "android"))]',
             ),
         ],
     },
