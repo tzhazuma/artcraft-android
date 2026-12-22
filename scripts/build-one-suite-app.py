@@ -35,6 +35,9 @@ EXTRA = {
     "solidcraft": {
         "setup_scripts": ["patches/solidcraft-android/upstream/setup-arboard-stub.sh"],
     },
+    "vectorcraft": {
+        "setup_scripts": ["ports/designcraft-android/upstream/setup-rfd-stub.sh"],
+    },
     "wordcraft": {
         "setup_scripts": ["ports/designcraft-android/upstream/setup-rfd-stub.sh"],
     },
