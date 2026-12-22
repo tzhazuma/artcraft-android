@@ -264,7 +264,7 @@ pub fn services(paths: &Paths, saf: &Saf, incoming: &Incoming) -> Services {
         }) as photocraft_ui_egui::AppendTextFn
     };
 
-    let read_prefs = prefs_file.clone();
+    let _ = &prefs_file;
     Services {
         // The engine's own importer and exporter: the desktop, the CLI, the web build and Android
         // all decode and encode through `photocraft_io`.
@@ -285,11 +285,8 @@ pub fn services(paths: &Paths, saf: &Saf, incoming: &Incoming) -> Services {
             guard("Export", || photocraft_io::export(doc, path, &opts).map(|r| (r.bytes, r.warnings)).map_err(|e| e.to_string()))
         })),
         write: Some(write),
-        // Preferences live in the app's private config directory, written crash-safely.
-        load_prefs: Some(Box::new(move || std::fs::read_to_string(&read_prefs).ok())),
-        save_prefs: Some(Box::new(move |text: &str| {
-            photocraft_format::atomic_write(&prefs_file, text.as_bytes()).map_err(|e| e.to_string())
-        })),
+        // 0.24 moved preferences into the craft settings store (`Services::settings`); this build
+        // does not attach one, so preferences are the session's own.
         append_text: Some(append_text),
         // The picker's results (File ▸ Open and every one-file command).
         os_events: Some(os_events),
