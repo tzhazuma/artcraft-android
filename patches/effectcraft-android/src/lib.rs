@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, OnceLock};
 
-use effectcraft_ui_egui::dock::{DockNode, PanelKind, SplitSize};
+use effectcraft_ui_egui::dock::{PanelKind, SplitSize};
 use effectcraft_ui_egui::{ControlRequest, EffectcraftApp};
 use winit::platform::android::activity::AndroidApp;
 
@@ -325,10 +325,11 @@ impl TouchShell {
 /// The phone workspace: the Composition viewer on top, the Timeline below, with the Project and
 /// Effect Controls panels as tabs of the same dock. Installed as a *saved* workspace through the
 /// app's own dock model, so Window ▸ Workspace lists it and the user can switch away from it.
-fn phone_workspace() -> DockNode {
-    let viewer = DockNode::Tabs { panels: vec![PanelKind::Composition, PanelKind::Layer], active: 0 };
-    let lower = DockNode::Tabs { panels: vec![PanelKind::Timeline, PanelKind::Project, PanelKind::EffectControls], active: 0 };
-    DockNode::Split { vertical: true, size: SplitSize::Ratio(0.45), a: Box::new(viewer), b: Box::new(lower) }
+fn phone_workspace() -> effectcraft_ui_egui::dock::Workspace {
+    use effectcraft_ui_egui::dock::{docked, tabs, vsplit};
+    let viewer = tabs(&[PanelKind::Composition, PanelKind::Layer], 0);
+    let lower = tabs(&[PanelKind::Timeline, PanelKind::Project, PanelKind::EffectControls], 0);
+    docked(vsplit(SplitSize::Ratio(0.45), viewer, lower))
 }
 
 /// Install the phone workspace (see [`phone_workspace`]) and skip the desktop-sized Home screen, so
@@ -396,6 +397,9 @@ fn services(control: Sender<ControlRequest>, activity: usize, data_dir: PathBuf,
         // The native menu bar's Edit ▸ Paste and the macOS app actions: not on Android.
         clipboard_text: None,
         app_action: None,
+        // Every other hook (system theme, async dialog, import browser, device-lost notice,
+        // before-GPU-build) keeps its default: unset / false.
+        ..Default::default()
     }
 }
 

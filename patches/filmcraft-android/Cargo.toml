@@ -25,6 +25,8 @@ crate-type = ["cdylib"]
 [target.'cfg(target_os = "android")'.dependencies]
 filmcraft-engine = { workspace = true }
 filmcraft-ui-egui = { workspace = true }
+# The dock node model behind the phone workspace layout (filmcraft-ui-egui re-exports types only).
+craft-behavior = { workspace = true }
 filmcraft-codecs = { workspace = true }
 filmcraft-frame = { workspace = true }
 filmcraft-isobmff = { workspace = true }

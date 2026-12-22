@@ -338,14 +338,19 @@ fn install_system_font(ctx: &egui::Context) {
 /// phone gives ~411×914 pt (see `EXPERIMENT.md` §5.5), so the shell installs this layout with the
 /// app's own workspace API instead of rearranging any panel code.
 fn phone_workspace() -> WorkspacePrefs {
-    use filmcraft_ui_egui::dock::{DockNode, PanelKind, SavedWorkspace, SplitSize};
+    use craft_behavior::dock::{Layout, Node, SplitSize};
+    use craft_behavior::flow::Axis;
+    use filmcraft_ui_egui::dock::{PanelKind, SavedWorkspace};
 
-    let monitor = DockNode::Tabs { panels: vec![PanelKind::Program], active: 0 };
-    let lower = DockNode::Tabs { panels: vec![PanelKind::Timeline, PanelKind::Project, PanelKind::Tools], active: 0 };
-    let layout = DockNode::Split { vertical: true, size: SplitSize::Ratio(0.42), a: Box::new(monitor), b: Box::new(lower) };
-    WorkspacePrefs {
-        saved: vec![SavedWorkspace { name: "Phone".to_owned(), layout: serde_json::to_value(&layout).unwrap_or_default() }],
-        current: "Phone".to_owned(),
+    let monitor = Node::tabs(vec![PanelKind::Program], 0);
+    let lower = Node::tabs(vec![PanelKind::Timeline, PanelKind::Project, PanelKind::Tools], 0);
+    let layout = Layout::new(Some(Node::split(Axis::Y, SplitSize::Ratio(0.42), monitor, lower)), Vec::new());
+    match SavedWorkspace::new("Phone", &layout) {
+        Ok(saved) => WorkspacePrefs { saved: vec![saved], current: "Phone".to_owned(), last: None },
+        Err(e) => {
+            log::warn!("filmcraft-android: phone workspace not installed ({e}); using the default workspace");
+            WorkspacePrefs::default()
+        }
     }
 }
 

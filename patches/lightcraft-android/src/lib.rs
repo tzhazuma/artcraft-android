@@ -164,11 +164,11 @@ impl eframe::App for TouchShell {
 
     /// Diagnostic: whether winit/eframe delivers input at all (a phone that draws but never reacts
     /// is almost always an input problem, and this makes that visible in logcat).
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         if !raw_input.events.is_empty() {
             log::debug!("lightcraft-android: input: {} event(s), first {:?}", raw_input.events.len(), raw_input.events.first());
         }
-        self.inner.raw_input_hook(raw_input);
+        self.inner.raw_input_hook(ctx, raw_input);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -407,8 +407,7 @@ fn phone_layout(app: &mut LightcraftApp) {
     app.ui.right = RightPanel::None;
     app.ui.presets = false;
     app.ui.filmstrip = true;
-    // A phone has far less memory for previews than a desktop, and the emulator has less still.
-    app.ui.settings.preview_edge = app.ui.settings.preview_edge.min(1600);
+    // (0.23 removed AppSettings::preview_edge; the preview size setting is the app's own now.)
     app.ui.thumb_size = app.ui.thumb_size.max(160.0);
 }
 
@@ -465,6 +464,9 @@ fn services(control: Sender<ControlRequest>, activity: usize, data_dir: PathBuf,
         reveal: Some(Box::new(|_path: &str| Err("there is no file manager on Android".into()))),
         backup_library: None,
         restore_library: None,
+        // Services gained 21 more hooks in 0.23 (check_editor, copy_file_paths, local_places, ...):
+        // unset defaults leave those features hidden/disabled, as with the other desktop-only hooks.
+        ..Default::default()
     }
 }
 
