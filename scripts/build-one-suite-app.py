@@ -34,6 +34,22 @@ EXTRA = {
     },
     "solidcraft": {
         "setup_scripts": ["patches/solidcraft-android/upstream/setup-arboard-stub.sh"],
+        "replacements": [
+            (
+                "crates/script/Cargo.toml",
+                "target.'cfg(not(any(all(target_os = \"windows\", target_arch = \"x86\"), target_os = \"freebsd\")))'.dependencies",
+                "target.'cfg(not(any(all(target_os = \"windows\", target_arch = \"x86\"), target_os = \"freebsd\", target_os = \"android\")))'.dependencies",
+            ),
+            (
+                "crates/script/src/ts/mod.rs",
+                '#[cfg(not(any(all(target_os = "windows", target_arch = "x86"), target_os = "freebsd")))]
+mod run;
+#[cfg(any(all(target_os = "windows", target_arch = "x86"), target_os = "freebsd"))]',
+                '#[cfg(not(any(all(target_os = "windows", target_arch = "x86"), target_os = "freebsd", target_os = "android")))]
+mod run;
+#[cfg(any(all(target_os = "windows", target_arch = "x86"), target_os = "freebsd", target_os = "android"))]',
+            ),
+        ],
     },
     "vectorcraft": {
         "setup_scripts": ["ports/designcraft-android/upstream/setup-rfd-stub.sh"],
@@ -52,6 +68,7 @@ EXTRA = {
     "pdfcraft": {"printcraft": True},
     "photocraft": {
         "crates_io_patches": [("trash", "../../patches/suite-stubs/trash-android")],
+        "setup_scripts": ["ports/designcraft-android/upstream/setup-rfd-stub.sh"],
     },
 }
 
@@ -367,6 +384,29 @@ def main():
 
     if extra.get("setup_scripts"):
         run_setup_scripts(clone, extra["setup_scripts"], meta, setup_log)
+
+    # Targeted upstream source edits that cannot be a patch file (context drifts between releases).
+    repl_results = []
+    for rel_path, old_text, new_text in extra.get("replacements", []):
+        fpath = os.path.join(clone, rel_path)
+        if not os.path.isfile(fpath):
+            warn(f"replacement: file missing {rel_path}")
+            repl_results.append(f"{rel_path}: missing")
+            continue
+        text = open(fpath, encoding="utf-8").read()
+        if new_text in text:
+            repl_results.append(f"{rel_path}: already applied")
+            continue
+        if old_text not in text:
+            warn(f"replacement anchor not found in {rel_path} (upstream changed again)")
+            repl_results.append(f"{rel_path}: anchor missing")
+            continue
+        open(fpath, "w", encoding="utf-8", newline="
+").write(text.replace(old_text, new_text, 1))
+        log(f"replacement applied: {rel_path}")
+        repl_results.append(f"{rel_path}: applied")
+    if repl_results:
+        meta["replacements"] = repl_results
 
     pkg_toml = read_toml(os.path.join(dest, "Cargo.toml"))
     pkg_name = pkg_toml["package"]["name"]
