@@ -145,7 +145,7 @@ pub fn services(activity: usize, data_dir: PathBuf, ctx: &Context) -> Services {
     // answers with a translatable text.
     services.test_account = Some(Box::new(move |account, secret, outgoing_secret: Option<String>| {
         background(&test_ctx, "account check", move || {
-            let result: Result<(), mailcraft_net::Text> = mailcraft_net::test_account_with(
+            let result: Result<(), mailcraft_i18n::Text> = mailcraft_net::test_account_with(
                 &account, &secret, outgoing_secret.as_deref(),
             )
             .map_err(|e| e.to_string().into());

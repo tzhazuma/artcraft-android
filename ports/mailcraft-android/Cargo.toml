@@ -29,6 +29,8 @@ mailcraft-engine = { workspace = true }
 mailcraft-model = { workspace = true }
 mailcraft-time = { workspace = true }
 mailcraft-ui-egui = { workspace = true }
+# `test_account` answers with a translatable Text (0.18).
+mailcraft-i18n = { workspace = true }
 # Sockets: Send/Receive (IMAP and SMTP), signing in, MX lookups, pictures in mail.
 mailcraft-net = { workspace = true }
 egui = { workspace = true }
