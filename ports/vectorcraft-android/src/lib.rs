@@ -62,16 +62,12 @@ fn android_main(app: AndroidApp) {
         std::fs::create_dir_all(dir).ok();
     }
 
-    // The SAF pickers answer asynchronously (Java starts the intent, this side polls a flag), but
-    // `Services::pick_open` is synchronous and runs on the UI thread. So the hook starts a
-    // background task and answers `None`, and the chosen paths come back through the app's own
-    // control channel -- which runs the *normal* `file.open` command, exactly as the desktop does.
-    let (ctrl_tx, ctrl_rx) = std::sync::mpsc::channel::<vectorcraft_ui_egui::ControlRequest>();
     let activity = app.activity_as_ptr() as usize;
 
-    let mut session = Session::new();
-    let mut vc = VectorcraftApp::new(session, services(ctrl_tx, activity, data_dir.clone()))
-        .with_control(ctrl_rx);
+    let session = Session::new();
+    // 0.27: the app runs on the craft framework runtime (installed in the eframe creator);
+    // desktop-only Services hooks (file pickers, clipboard, printers) stay unset on Android.
+    let mut vc = VectorcraftApp::new(session, services(activity, data_dir.clone()));
     // Preferences live in the app's private directory; `load_prefs`/`save_prefs` mirror the
     // desktop's ui.json / prefs.json pair.
     if let Some(dir) = &data_dir {
@@ -90,7 +86,10 @@ fn android_main(app: AndroidApp) {
         "VectorCraft",
         options,
         Box::new(move |cc| {
-            setup_fonts(&cc.egui_ctx);
+            let fonts = vectorcraft_ui_egui::configure_ui_fonts(&cc.egui_ctx, vc.ui_language(), None);
+            craft::ui::shell::embed::install(&cc.egui_ctx, craft::ui::testing::install_spec(), &fonts)
+                .map_err(|e| format!("the craft runtime could not be installed: {e}"))?;
+            vc.adopt_context(&cc.egui_ctx);
             Ok(Box::new(TouchShell::new(vc, data_dir)))
         }),
     );
@@ -101,116 +100,21 @@ fn android_main(app: AndroidApp) {
 
 /// What the platform shell can do for the UI.
 ///
-/// Android has no `rfd` and no `arboard`, so the clipboard hooks stay `None` (the UI falls back to
-/// VectorCraft's own clipboard). The two pickers are wired to the Storage Access Framework: they
-/// cannot answer synchronously without freezing the frame, so each starts a background task and
-/// returns `None`, and the result arrives over the control channel a moment later.
-fn services(
-    ctrl: std::sync::mpsc::Sender<vectorcraft_ui_egui::ControlRequest>,
-    activity: usize,
-    data_dir: Option<PathBuf>,
-) -> Services {
+/// Android has no `rfd` and no `arboard`; file dialogs now go through the framework host (unset
+/// on Android), so only the read/write file hooks VectorCraft's own save path needs are wired,
+/// and they are a plain `std::fs` call in the app's private directory.
+fn services(activity: usize, _data_dir: Option<PathBuf>) -> Services {
     let mut services = Services::default();
+    let _ = activity;
 
-    /* Android-port: `Services::write` (and `read`) default to `None`, and every save ends in
-     * `io::write_to`, which is `services.write.as_mut().ok_or("no file writer")?`. Without these
-     * hooks *every* save fails with a dialog reading `no file writer` -- exactly what the device
-     * showed for File > Save As, whatever the file was called. Desktop fills them in with its own
-     * file abstraction; on Android a plain std::fs call is the whole job, because the SAF layer has
-     * already turned the user's pick into a real path inside the app's own storage. */
+    /* `Services::write` (and `read`) default to `None`, and every save ends in `io::write_to`,
+     * which is `services.write.as_mut().ok_or("no file writer")?`. Without these hooks every
+     * save fails with "no file writer". */
     services.read = Some(Box::new(|path: &str| {
         std::fs::read(path).map_err(|e| format!("{path}: {e}"))
     }));
     services.write = Some(Box::new(|path: &str, bytes: &[u8]| {
         std::fs::write(path, bytes).map_err(|e| format!("{path}: {e}"))
-    }));
-
-    let open_ctrl = ctrl.clone();
-    let open_dir = data_dir.clone();
-    services.pick_open = Some(Box::new(move |_pick: &vectorcraft_ui_egui::FilePick| {
-        log::info!("SAF: pick_open invoked");
-        let Some(dir) = open_dir.clone() else {
-            log::warn!("SAF: no data dir; cannot open the picker");
-            return None;
-        };
-        let ctrl = open_ctrl.clone();
-        std::thread::spawn(move || {
-            let paths = saf::pick_media(activity, &dir, std::time::Duration::from_secs(300));
-            let Some(path) = paths.into_iter().next() else {
-                log::info!("SAF: nothing picked");
-                return;
-            };
-            log::info!("SAF: opening {path}");
-            let (req, _rx) = vectorcraft_ui_egui::ControlRequest::new(
-                "app.open",
-                serde_json::json!({ "path": path }),
-            );
-            if ctrl.send(req).is_err() {
-                log::warn!("SAF: control channel closed; {path} was not opened");
-            }
-        });
-        // The picker is on screen already; answer nothing so the frame keeps rendering.
-        None
-    }));
-
-    // Saving is two-stage, the way FilmCraft does it: answer with a real path in the app's own
-    // export directory so the app can write immediately, and run the SAF save picker on a thread
-    // that then waits for that file and copies it to the chosen destination. Answering `None` here
-    // instead would make the app report "no destination chosen" and never write at all.
-    let save_dir = data_dir.clone();
-    services.pick_save = Some(Box::new(move |pick: &vectorcraft_ui_egui::FilePick| {
-        let dir = save_dir.clone()?;
-        let export_dir = dir.join("export");
-        std::fs::create_dir_all(&export_dir).ok()?;
-        // The suggested name, reduced to a leaf: the app writes here and the publisher copies it out.
-        let requested: String = if pick.name.is_empty() { "export".to_owned() } else { pick.name.clone() };
-        let leaf: String = requested
-            .rsplit(['/', '\\'])
-            .next()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("export")
-            .to_owned();
-        let export_dir = dir.join("export");
-        if std::fs::create_dir_all(&export_dir).is_err() {
-            log::warn!("SAF: could not create {}", export_dir.display());
-            return None;
-        }
-        let scratch = export_dir.join(&leaf);
-        let scratch_string = scratch.to_string_lossy().into_owned();
-        log::info!("SAF: save dialog -> {scratch_string}");
-
-        // Ask where it should land, then wait for the app to finish writing and copy it there.
-        let publish_path = scratch_string.clone();
-        let publish_leaf = leaf.clone();
-        std::thread::spawn(move || {
-            if !saf::pick_save(activity, &publish_leaf, std::time::Duration::from_secs(300)) {
-                log::info!("SAF: no export destination chosen; the file stays at {publish_path}");
-                return;
-            }
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(900);
-            let (mut size, mut stable_since) = (0u64, std::time::Instant::now());
-            loop {
-                let now = std::fs::metadata(&publish_path).map(|m| m.len()).unwrap_or(0);
-                if now != size {
-                    size = now;
-                    stable_since = std::time::Instant::now();
-                } else if size > 0 && stable_since.elapsed() > std::time::Duration::from_millis(1500) {
-                    break;
-                }
-                if std::time::Instant::now() > deadline {
-                    log::warn!("SAF: giving up on publishing {publish_path} (nothing was written)");
-                    return;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(400));
-            }
-            if saf::publish(activity, &publish_path) {
-                log::info!("SAF: published {publish_path} ({size} bytes)");
-            } else {
-                log::warn!("SAF: publishing {publish_path} failed; the file stays in the export directory");
-            }
-        });
-
-        Some(scratch_string)
     }));
 
     services
@@ -243,25 +147,6 @@ fn save_prefs(app: &VectorcraftApp, dir: &std::path::Path) {
     if let Ok(bytes) = serde_json::to_vec_pretty(&app.session.prefs) {
         let _ = std::fs::write(prefs_path, bytes);
     }
-}
-
-/// Bind a system CJK face as the last fallback of every family. egui applies new definitions on
-/// the next pass, so this is called once, before the first frame.
-fn setup_fonts(ctx: &egui::Context) {
-    let Some((path, bytes)) = CJK_CANDIDATES
-        .iter()
-        .find_map(|p| std::fs::read(p).ok().map(|b| (*p, b)))
-    else {
-        log::warn!("vectorcraft-android: no CJK system font found; CJK text will render as boxes");
-        return;
-    };
-    let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert("system-cjk".to_owned(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
-    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-        fonts.families.entry(family).or_default().push("system-cjk".to_owned());
-    }
-    ctx.set_fonts(fonts);
-    log::info!("vectorcraft-android: CJK fallback font {path}");
 }
 
 /// The eframe app: forward everything to [`VectorcraftApp`] and apply the phone adjustments.
@@ -308,14 +193,15 @@ impl TouchShell {
 
 impl eframe::App for TouchShell {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        self.app.logic(ctx);
-        // The desktop shell keeps the window alive while a print job runs; on Android there is no
-        // print backend, so only the close-request guard is worth mirroring.
+        self.app.tick(ctx);
         let _ = frame;
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        self.app.raw_input_hook(ctx, raw);
+        self.app.raw_input(ctx, raw);
+        // The craft runtime takes the frame's command catalog and command states before egui reads
+        // the input (the desktop shell does this through `embed::before_input`).
+        craft::ui::shell::embed::before_input(ctx, |out| self.app.frame_input(out));
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

@@ -25,6 +25,9 @@ crate-type = ["cdylib"]
 [target.'cfg(target_os = "android")'.dependencies]
 vectorcraft-engine = { workspace = true }
 vectorcraft-ui-egui = { workspace = true }
+# The craft runtime the UI now runs on: `testing::install_spec` is the framework's minimal
+# headless install (no desktop window/clipboard hooks), which is what an Android shell wants.
+craft = { workspace = true, features = ["ui-testing"] }
 egui = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
