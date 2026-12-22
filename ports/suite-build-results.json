@@ -1,0 +1,169 @@
+{
+  "generatedAt": "2026-12-22T16:57:00Z",
+  "agent": "artcraft15",
+  "releaseRepo": "tzhazuma/artcraft-android",
+  "releaseTag": "v2026.12.22",
+  "assetNaming": "<catalog_id>-<upstream workspace.package version>-android-arm64.apk",
+  "workflow": ".github/workflows/build-suite-latest.yml",
+  "driver": "scripts/build-one-suite-app.py",
+  "publisher": "scripts/publish-suite-asset.py",
+  "manifest": "scripts/suite-apps.json",
+  "runHistory": [
+    {
+      "runId": 51107682518,
+      "status": "cancelled",
+      "purpose": "pass 1 (all 15); diagnosed toolchain pin / maven mirror / rfd feature / aaudio / overlay drift"
+    },
+    {
+      "runId": 51111939576,
+      "status": "in_progress",
+      "purpose": "pass 2 (all 15): soundcraft, deckcraft, cadcraft green; figcraft and designcraft still building at handoff"
+    },
+    {
+      "runId": 51114127623,
+      "status": "cancelled",
+      "purpose": "pass 3 (photocraft,pdfcraft,mailcraft) - cancelled while pending by a newer queued run under the old workflow concurrency group; superseded by run 51115700558"
+    },
+    {
+      "runId": 51115567295,
+      "status": "pending",
+      "purpose": "pass 4 (vectorcraft,gridcraft) - queued"
+    },
+    {
+      "runId": 51115700558,
+      "status": "in_progress",
+      "purpose": "pass 5 (photocraft,pdfcraft,mailcraft) - includes trash stub, arboard stub 3.7, mailcraft 0.18 host API updates"
+    }
+  ],
+  "apps": [
+    {
+      "catalogId": "photocraft",
+      "upstreamRepo": "storytold/photocraft",
+      "upstreamTag": "v0.24.6",
+      "status": "building",
+      "runId": 51115700558,
+      "notes": "pass 2 failed on `trash` 5.4 (pulled by craft-platform trash feature) having no Android backend; pass 5 adds [patch.crates-io] trash = patches/suite-stubs/trash-android"
+    },
+    {
+      "catalogId": "vectorcraft",
+      "upstreamRepo": "storytold/vectorcraft",
+      "upstreamTag": "v0.27.0",
+      "status": "queued",
+      "runId": 51115567295,
+      "notes": "pass 2 failed inside real rfd 0.17.2 (no Android backend); pass 4 adds ports/designcraft-android/upstream/setup-rfd-stub.sh (rfd stub 0.17.2 with file-handle-inner feature)"
+    },
+    {
+      "catalogId": "filmcraft",
+      "upstreamRepo": "storytold/filmcraft",
+      "upstreamTag": "v0.21.1",
+      "status": "failed",
+      "runId": 51111939576,
+      "notes": "overlay drift: unresolved import filmcraft_ui_egui::dock::DockNode; SplitSize now private; SavedWorkspace missing fields floating, workspace; WorkspacePrefs missing field last"
+    },
+    {
+      "catalogId": "lightcraft",
+      "upstreamRepo": "storytold/lightcraft",
+      "upstreamTag": "v0.23.0",
+      "status": "failed",
+      "runId": 51111939576,
+      "notes": "overlay drift: a method now takes 2 args; AppSettings.preview_edge removed; Services gained 21 new fields (check_editor, copy_file_paths, local_places, ...)"
+    },
+    {
+      "catalogId": "pdfcraft",
+      "upstreamRepo": "storytold/pdfcraft",
+      "upstreamTag": "v0.23.2",
+      "status": "building",
+      "runId": 51115700558,
+      "notes": "upstream ui-egui.patch no longer applies (ui-egui restructured; craft facade dialogs replace direct rfd calls: 0 rfd::FileDialog sites). Driver installs fd.rs seam mechanically + rfd/arboard stubs (arboard stub bumped 3.6.1->3.7.0). Note: with no rfd call sites left, the SAF dialog host is installed but the app's dialogs go through craft-libs, so file dialogs may not reach SAF yet"
+    },
+    {
+      "catalogId": "effectcraft",
+      "upstreamRepo": "storytold/effectcraft",
+      "upstreamTag": "v0.27.0",
+      "status": "failed",
+      "runId": 51111939576,
+      "notes": "overlay drift: unresolved import effectcraft_ui_egui::dock::DockNode; Hooks initializer missing before_gpu_build, device_lost, file_dialog_async and 3 more fields"
+    },
+    {
+      "catalogId": "designcraft",
+      "upstreamRepo": "storytold/designcraft",
+      "upstreamTag": "v0.23.0",
+      "status": "building",
+      "runId": 51111939576,
+      "notes": "still compiling at handoff (rfd stub setup + file-handle-inner feature applied in pass 2)"
+    },
+    {
+      "catalogId": "figcraft",
+      "upstreamRepo": "storytold/figcraft",
+      "upstreamTag": "v0.21.0",
+      "status": "building",
+      "runId": 51111939576,
+      "notes": "still compiling at handoff"
+    },
+    {
+      "catalogId": "wordcraft",
+      "upstreamRepo": "storytold/wordcraft",
+      "upstreamTag": "v0.21.0",
+      "status": "failed",
+      "runId": 51111939576,
+      "notes": "overlay drift: wordcraft_ui_egui::ControlRequest and UiState gone; Services.pick_open/pick_save replaced; WordApp::raw_input_hook removed"
+    },
+    {
+      "catalogId": "soundcraft",
+      "upstreamRepo": "storytold/soundcraft",
+      "upstreamTag": "v0.21.0",
+      "status": "success",
+      "assetName": "soundcraft-0.21.0-android-arm64.apk",
+      "sizeBytes": 49029452,
+      "sha256": "839f1b386ea5dfa08e3be14ae93874b33fe3f7decd558a3b91dfcbcd758b981f",
+      "assetUrl": "https://github.com/tzhazuma/artcraft-android/releases/download/v2026.12.22/soundcraft-0.21.0-android-arm64.apk",
+      "inSuiteFeed": true
+    },
+    {
+      "catalogId": "deckcraft",
+      "upstreamRepo": "storytold/deckcraft",
+      "upstreamTag": "v0.20.0",
+      "status": "success",
+      "assetName": "deckcraft-0.20.0-android-arm64.apk",
+      "sizeBytes": 60428412,
+      "sha256": "ec6f293458009464ce810bb9a68d1187946d3daa8b7c22076f200421917afb77",
+      "assetUrl": "https://github.com/tzhazuma/artcraft-android/releases/download/v2026.12.22/deckcraft-0.20.0-android-arm64.apk",
+      "inSuiteFeed": true
+    },
+    {
+      "catalogId": "cadcraft",
+      "upstreamRepo": "storytold/cadcraft",
+      "upstreamTag": "v0.22.1",
+      "status": "success",
+      "assetName": "cadcraft-0.22.1-android-arm64.apk",
+      "sizeBytes": 69675208,
+      "sha256": "c7fbdd2297fb47548eac5c1a49b4095bac1e7dd0b8cf236ca294938dac615365",
+      "assetUrl": "https://github.com/tzhazuma/artcraft-android/releases/download/v2026.12.22/cadcraft-0.22.1-android-arm64.apk",
+      "inSuiteFeed": true
+    },
+    {
+      "catalogId": "gridcraft",
+      "upstreamRepo": "storytold/gridcraft",
+      "upstreamTag": "v0.20.0",
+      "status": "queued",
+      "runId": 51115567295,
+      "notes": "pass 2 Rust cdylib compiled (74.8 MB .so) but Gradle failed to resolve plugin com.android.application:9.1.0 from google() on that runner; the identical template and gradle/setup resolved fine on other jobs, so treated as transient - re-run queued"
+    },
+    {
+      "catalogId": "solidcraft",
+      "upstreamRepo": "tangency-labs/solidcraft",
+      "upstreamTag": "v0.69.1",
+      "status": "failed",
+      "runId": 51111939576,
+      "notes": "rquickjs-sys 0.15.0 has no bindings/aarch64-linux-android.rs (QuickJS-NG TypeScript code mode added to solidcraft); needs a newer rquickjs-sys with Android bindings or a build override/feature gate"
+    },
+    {
+      "catalogId": "mailcraft",
+      "upstreamRepo": "UCSLabs/mailcraft",
+      "upstreamTag": "v0.18.0",
+      "status": "building",
+      "runId": 51115700558,
+      "notes": "overlay shell ports/mailcraft-android mirrors into apps/mailcraft-shell-android (upstream owns apps/mailcraft-android). Pass 2 got from 17 to 3 errors; pass 3 edits ported host.rs to the 0.18 APIs (file_dialog returns Option<Vec<String>>, test_account 3 args + i18n Text, pictures 2 args, SignInRequest.sync, google/custom oauth flows, lookup_mx removed, MailApp.auto_sync removed). Alternative: upstream now ships its own Kotlin/Compose Android app (work.mailcraft.android) in apps/mailcraft-android"
+    }
+  ]
+}
