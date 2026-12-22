@@ -76,13 +76,14 @@
     {
       "catalogId": "figcraft",
       "upstreamTag": "v0.21.0",
-      "status": "success",
-      "notes": "No overlay changes needed at 0.21.0.",
+      "status": "building",
+      "notes": "Published once from run 51111939576 (figcraft-0.21.0-android-arm64.apk) but the asset disappeared from the release during 17:41-17:56 alongside cadcraft/deckcraft; restored copies were re-uploaded for cadcraft/deckcraft from workflow artifacts, figcraft is being rebuilt by run 51131992734.",
       "assetName": "figcraft-0.21.0-android-arm64.apk",
       "sizeBytes": 105794344,
       "sha256": "ec38511932d60451e1747b08298bf8d799fd01a0bef40e664524cbdbf595606a",
       "assetUrl": "https://github.com/tzhazuma/artcraft-android/releases/download/v2026.12.22/figcraft-0.21.0-android-arm64.apk",
-      "inSuiteFeed": true
+      "inSuiteFeed": true,
+      "runId": 51131992734
     },
     {
       "catalogId": "wordcraft",
@@ -140,7 +141,7 @@
       "catalogId": "solidcraft",
       "upstreamTag": "v0.69.1",
       "status": "building",
-      "notes": "Driver excludes target_os=android from the TypeScript/QuickJS feature in crates/script (upstream fallback unavailable.rs). First run was killed by a GitHub runner shutdown signal (exit 143); rerun 51128737944 queued.",
+      "notes": "Driver excludes Android from the new QuickJS/TypeScript feature (crates/script, upstream ts/unavailable.rs fallback), resolving rquickjs-sys. Earlier run was killed by a GitHub runner shutdown signal; rerun 51128737944 in progress.",
       "runId": 51128737944
     },
     {
