@@ -26,3 +26,18 @@
 - macOS 27.2 / arm64，Xcode 27.0 + CLT 26.3
 - Rust stable 1.99.0（rustup）+ Android NDK r28.2.13676358 + cargo-ndk
 - 网络：`github.com` 直连不稳定，`raw.githubusercontent.com` 被重置；下载走 `gh-proxy.com` / `ghproxy.net` 镜像，git 走 HTTPS/SSH-443
+
+
+## 重建套件（2026-12-23，上游最新 release）
+
+15 个首页应用（不含 launcher）由 `.github/workflows/build-suite-latest.yml` 自动从上游最新 release 标签
+交叉编译（arm64-v8a）并发布到 `v2026.12.22`，文件名 `<catalog_id>-<version>-android-arm64.apk`：
+
+```bash
+# 触发全部；或只重跑失败的应用
+gh workflow run build-suite-latest.yml -R tzhazuma/artcraft-android --ref main -f app_filter=photocraft,vectorcraft
+# 仅重建 SHA256SUMS.txt（全部 agent 完成后由 parent 跑一次）
+python3 scripts/publish-suite-asset.py sums --release-tag v2026.12.22
+```
+
+逐应用状态见 `ports/suite-build-results.json`，本轮记录见 `STATUS.md` 最后一节。

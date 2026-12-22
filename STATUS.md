@@ -2825,3 +2825,49 @@ Fillet / MODEL > MODIFY —— IME 补丁在上游自己 vendor 的 winit 上同
 - 同时识别 `ports/<id>-android` 与 `patches/<id>-android` 两种覆盖层目录。
 - 实测当前在线目录社区应用为 `solidcraft`、`mailcraft`、`notecraft`：`notecraft`（上游 `AlienTechSoftware/notecraft`）尚未移植，脚本正确报告 `NOT PORTED` 并返回退出码 10；补齐目录后返回 0（临时 fixture 双分支测试通过）。
 - 其余上游版本核对与完整跟踪见 `tzhazuma/android-ports` 每日中央上游跟踪工作流。本轮未声称重编全部 16 个 ArtCraft APK。
+
+
+## 2026-12-23 — Suite rebuild from latest upstream releases (15 apps → v2026.12.22)
+
+Rebuilt 14 of the 15 homepage apps (all except the launcher, which another agent owns) at their latest
+upstream release tags with a single GitHub Actions matrix workflow
+(`.github/workflows/build-suite-latest.yml`, driver `scripts/build-one-suite-app.py`, publisher
+`scripts/publish-suite-asset.py`, manifest `scripts/suite-apps.json`). Each green APK is uploaded to
+the shared suite release `v2026.12.22` as `<catalog_id>-<version>-android-arm64.apk` and
+`SHA256SUMS.txt` is rebuilt from the release's asset digests. Live per-app state lives in
+`ports/suite-build-results.json`.
+
+### Green in `v2026.12.22` (11 at time of writing)
+`filmcraft` 0.21.1, `lightcraft` 0.23.0, `effectcraft` 0.27.0, `designcraft` 0.23.0, `wordcraft` 0.21.0,
+`soundcraft` 0.21.0, `deckcraft` 0.20.0, `cadcraft` 0.22.1, `gridcraft` 0.20.0, `mailcraft` 0.18.0,
+`figcraft` 0.21.0.
+
+### Not yet green
+* **`solidcraft` v0.69.1** — the driver excludes Android from the new QuickJS/TypeScript feature in
+  `crates/script` (upstream's `ts/unavailable.rs` fallback), which gets past `rquickjs-sys`. The first
+  run was killed by a GitHub runner shutdown signal (exit 143) after 22 min; a rerun is queued
+  (run 51128737944).
+* **`photocraft` v0.24.6** — overlay shell is still on the old `Services` API: `pick_open` /
+  `pick_open_paths` / `pick_save` / `encode_png` / `load_prefs` / `save_prefs` were removed (now
+  `files` / `file_panels` / `settings` hooks), `Recovered` is gone and `Panels` fields changed.
+* **`vectorcraft` v0.27.0** — the driver fixes the `nusb`/USB path on Android (falls back to the
+  crate's no-USB error), then the overlay still targets the pre-craft-runtime entry (`FilePick`,
+  `Services.pick_open/pick_save`, `ControlRequest`, `logic`/`raw_input_hook` on the app). Needs a port
+  like `wordcraft`'s.
+* **`pdfcraft` v0.23.2** — blocked upstream-side: `platform-clipboard-system` pulls craft-libs
+  `craft-platform`, whose `offer/unix.rs` (`cfg(all(unix, not(macos)))`) needs `wl_clipboard_rs` and
+  `arboard`'s `set_html`/`set`, none of which exist on Android. The old `ui-egui.patch` no longer
+  applies (dialogs moved behind the craft facade; zero direct `rfd::FileDialog` call sites remain).
+
+### Notes
+* Upstream releases now pin `rust-toolchain.toml` channels without the Android std target; the driver
+  builds with `RUSTUP_TOOLCHAIN=stable`.
+* Overlay Gradle settings use `FAIL_ON_PROJECT_REPOS`, so `scripts/maven-mirror.gradle` only touches
+  settings-level repositories.
+* `cpal` links `-laaudio` on Android; the driver builds a tiny `libaaudio.so` stub with the NDK clang
+  for the link (the system library is loaded on device).
+* Android stubs added under `patches/suite-stubs/trash-android`, `patches/solidcraft-android/upstream/arboard-android`
+  (bumped to 3.7.0 so craft-libs / pdfcraft pick it) and `ports/designcraft-android/upstream/rfd-android`
+  (feature `file-handle-inner`).
+* Assets `cadcraft`, `deckcraft` and `figcraft` were observed missing from `v2026.12.22` during the
+  run and were re-uploaded from their workflow artifacts (`suite-<app>`, artifact retention 14 days).
