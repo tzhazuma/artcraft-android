@@ -55,11 +55,17 @@ jobs:
           echo "== before =="; df -h / /home/runner || true; free -h
           sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift /opt/microsoft /usr/local/lib/android/sdk/system-images /usr/local/lib/android/sdk/emulator /usr/local/lib/android/sdk/sources /usr/local/lib/android/sdk/ndk/26.* /usr/local/lib/android/sdk/ndk/27.* 2>/dev/null || true
           sudo apt-get clean || true
-          if ! swapon --show | grep -q /swapfile; then
-            sudo fallocate -l 12G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=12288 status=none
-            sudo chmod 600 /swapfile
-            sudo mkswap /swapfile >/dev/null
-            sudo swapon /swapfile
+          cur=$(swapon --show=SIZE --bytes --noheadings 2>/dev/null | awk '{s+=$1} END {print s+0}')
+          if [ "${cur:-0}" -lt 14000000000 ]; then
+            if [ ! -f /swapfile ] || ! swapon --show=NAME --noheadings 2>/dev/null | grep -qx /swapfile; then
+              sudo fallocate -l 4G /swapfile 2>/dev/null || sudo dd if=/dev/zero of=/swapfile bs=1M count=4096 status=none
+              sudo chmod 600 /swapfile; sudo mkswap /swapfile >/dev/null; sudo swapon /swapfile
+            fi
+            sudo rm -f /swapfile-big 2>/dev/null || true
+            sudo fallocate -l 16G /swapfile-big 2>/dev/null || sudo dd if=/dev/zero of=/swapfile-big bs=1M count=16384 status=none
+            sudo chmod 600 /swapfile-big
+            sudo mkswap /swapfile-big >/dev/null
+            sudo swapon /swapfile-big
           fi
           sudo sysctl -w vm.swappiness=20 >/dev/null || true
           sudo sysctl -w vm.overcommit_memory=0 >/dev/null || true
@@ -217,11 +223,17 @@ jobs:
           echo "== before =="; df -h / /home/runner || true; free -h
           sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift /opt/microsoft /usr/local/lib/android/sdk/system-images /usr/local/lib/android/sdk/emulator /usr/local/lib/android/sdk/sources /usr/local/lib/android/sdk/ndk/26.* /usr/local/lib/android/sdk/ndk/27.* 2>/dev/null || true
           sudo apt-get clean || true
-          if ! swapon --show | grep -q /swapfile; then
-            sudo fallocate -l 12G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=12288 status=none
-            sudo chmod 600 /swapfile
-            sudo mkswap /swapfile >/dev/null
-            sudo swapon /swapfile
+          cur=$(swapon --show=SIZE --bytes --noheadings 2>/dev/null | awk '{s+=$1} END {print s+0}')
+          if [ "${cur:-0}" -lt 14000000000 ]; then
+            if [ ! -f /swapfile ] || ! swapon --show=NAME --noheadings 2>/dev/null | grep -qx /swapfile; then
+              sudo fallocate -l 4G /swapfile 2>/dev/null || sudo dd if=/dev/zero of=/swapfile bs=1M count=4096 status=none
+              sudo chmod 600 /swapfile; sudo mkswap /swapfile >/dev/null; sudo swapon /swapfile
+            fi
+            sudo rm -f /swapfile-big 2>/dev/null || true
+            sudo fallocate -l 16G /swapfile-big 2>/dev/null || sudo dd if=/dev/zero of=/swapfile-big bs=1M count=16384 status=none
+            sudo chmod 600 /swapfile-big
+            sudo mkswap /swapfile-big >/dev/null
+            sudo swapon /swapfile-big
           fi
           sudo sysctl -w vm.swappiness=20 >/dev/null || true
           sudo sysctl -w vm.overcommit_memory=0 >/dev/null || true
@@ -379,11 +391,17 @@ jobs:
           echo "== before =="; df -h / /home/runner || true; free -h
           sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift /opt/microsoft /usr/local/lib/android/sdk/system-images /usr/local/lib/android/sdk/emulator /usr/local/lib/android/sdk/sources /usr/local/lib/android/sdk/ndk/26.* /usr/local/lib/android/sdk/ndk/27.* 2>/dev/null || true
           sudo apt-get clean || true
-          if ! swapon --show | grep -q /swapfile; then
-            sudo fallocate -l 12G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=12288 status=none
-            sudo chmod 600 /swapfile
-            sudo mkswap /swapfile >/dev/null
-            sudo swapon /swapfile
+          cur=$(swapon --show=SIZE --bytes --noheadings 2>/dev/null | awk '{s+=$1} END {print s+0}')
+          if [ "${cur:-0}" -lt 14000000000 ]; then
+            if [ ! -f /swapfile ] || ! swapon --show=NAME --noheadings 2>/dev/null | grep -qx /swapfile; then
+              sudo fallocate -l 4G /swapfile 2>/dev/null || sudo dd if=/dev/zero of=/swapfile bs=1M count=4096 status=none
+              sudo chmod 600 /swapfile; sudo mkswap /swapfile >/dev/null; sudo swapon /swapfile
+            fi
+            sudo rm -f /swapfile-big 2>/dev/null || true
+            sudo fallocate -l 16G /swapfile-big 2>/dev/null || sudo dd if=/dev/zero of=/swapfile-big bs=1M count=16384 status=none
+            sudo chmod 600 /swapfile-big
+            sudo mkswap /swapfile-big >/dev/null
+            sudo swapon /swapfile-big
           fi
           sudo sysctl -w vm.swappiness=20 >/dev/null || true
           sudo sysctl -w vm.overcommit_memory=0 >/dev/null || true
@@ -541,11 +559,17 @@ jobs:
           echo "== before =="; df -h / /home/runner || true; free -h
           sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift /opt/microsoft /usr/local/lib/android/sdk/system-images /usr/local/lib/android/sdk/emulator /usr/local/lib/android/sdk/sources /usr/local/lib/android/sdk/ndk/26.* /usr/local/lib/android/sdk/ndk/27.* 2>/dev/null || true
           sudo apt-get clean || true
-          if ! swapon --show | grep -q /swapfile; then
-            sudo fallocate -l 12G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=12288 status=none
-            sudo chmod 600 /swapfile
-            sudo mkswap /swapfile >/dev/null
-            sudo swapon /swapfile
+          cur=$(swapon --show=SIZE --bytes --noheadings 2>/dev/null | awk '{s+=$1} END {print s+0}')
+          if [ "${cur:-0}" -lt 14000000000 ]; then
+            if [ ! -f /swapfile ] || ! swapon --show=NAME --noheadings 2>/dev/null | grep -qx /swapfile; then
+              sudo fallocate -l 4G /swapfile 2>/dev/null || sudo dd if=/dev/zero of=/swapfile bs=1M count=4096 status=none
+              sudo chmod 600 /swapfile; sudo mkswap /swapfile >/dev/null; sudo swapon /swapfile
+            fi
+            sudo rm -f /swapfile-big 2>/dev/null || true
+            sudo fallocate -l 16G /swapfile-big 2>/dev/null || sudo dd if=/dev/zero of=/swapfile-big bs=1M count=16384 status=none
+            sudo chmod 600 /swapfile-big
+            sudo mkswap /swapfile-big >/dev/null
+            sudo swapon /swapfile-big
           fi
           sudo sysctl -w vm.swappiness=20 >/dev/null || true
           sudo sysctl -w vm.overcommit_memory=0 >/dev/null || true
