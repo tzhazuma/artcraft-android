@@ -1,0 +1,348 @@
+name: Build SolidCraft v0.70.0 (checkpointed batches + live heartbeat)
+
+# Upgrades build-solidcraft.yml: the engine and ui stages are split into small topological
+# package batches, each a separate step followed by its own target-dir + sccache cache save
+# (`if: always()`), so a runner shutdown (exit 143) loses at most the current batch. A detached
+# heartbeat keeps patching an issue comment with live progress (label, swap/memory, disk, RSS,
+# rlib count, target size) so a killed job's last state is still readable via API.
+#
+# Usage:
+#   gh workflow run build-solidcraft-checkpoint.yml -R tzhazuma/artcraft-android --ref main \
+#      -f stages=engine,ui,final -f upstream_tag=v0.70.0
+# `stages` may be any subset of engine,ui,final. Completed batches are restored from cache and
+# finish in seconds on a retry. The final stage runs the full driver (build app crate -> Gradle
+# assembleRelease -> verify -> publish solidcraft-0.70.0-android-arm64.apk into v2026.12.22).
+
+on:
+  workflow_dispatch:
+    inputs:
+      stages:
+        description: "Comma list of stages to run: engine,ui,final"
+        type: string
+        default: "engine,ui,final"
+      upstream_tag:
+        description: "tangency-labs/solidcraft tag"
+        type: string
+        default: "v0.70.0"
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ARTCRAFT_HOME: ${{ github.workspace }}
+      CARGO_TARGET_DIR: /home/runner/solidcraft-target
+      SCCACHE_DIR: /home/runner/.sccache
+      SCCACHE_CACHE_SIZE: 3G
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install NDK 28.2 and SDK packages
+        run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "platforms;android-35" "build-tools;36.0.0" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Free disk space and add a 12 GB swapfile
+        run: |
+          set -uo pipefail
+          echo "== before =="; df -h / /home/runner || true; free -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift /opt/microsoft /usr/local/lib/android/sdk/system-images /usr/local/lib/android/sdk/emulator /usr/local/lib/android/sdk/sources /usr/local/lib/android/sdk/ndk/26.* /usr/local/lib/android/sdk/ndk/27.* 2>/dev/null || true
+          sudo apt-get clean || true
+          if ! swapon --show | grep -q /swapfile; then
+            sudo fallocate -l 12G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=12288 status=none
+            sudo chmod 600 /swapfile
+            sudo mkswap /swapfile >/dev/null
+            sudo swapon /swapfile
+          fi
+          sudo sysctl -w vm.swappiness=20 >/dev/null || true
+          sudo sysctl -w vm.overcommit_memory=0 >/dev/null || true
+          echo "== swap =="; swapon --show || true
+          echo "== after =="; df -h / /home/runner || true; free -h
+
+      - name: Rust stable (aarch64-linux-android), cargo-ndk and sccache
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          rustup target add --toolchain stable aarch64-linux-android
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk --locked --version 4.1.2
+          fi
+          if ! command -v sccache >/dev/null 2>&1; then
+            sudo apt-get update -qq >/dev/null 2>&1 || true
+            sudo apt-get install -y -qq sccache >/dev/null 2>&1 || true
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          if command -v sccache >/dev/null 2>&1; then
+            echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+            sccache --version || true
+          else
+            echo "::warning::sccache not available; building without it"
+          fi
+
+      - name: Restore cargo registry/git cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-solidcraft-v070-${{ github.run_id }}
+          restore-keys: |
+            cargo-solidcraft-v070-
+            cargo-solidcraft-
+
+      - name: Restore sccache
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/.sccache
+          key: solidcraft-sccache-v070-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            solidcraft-sccache-v070-
+
+      - name: Restore cargo target dir (checkpointed resume)
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/solidcraft-target
+          key: solidcraft-target-v070-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            solidcraft-target-v070-
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: contains(inputs.stages, 'final')
+        with:
+          gradle-version: "9.6.1"
+
+      - name: Gradle Maven mirror init script
+        if: contains(inputs.stages, 'final')
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp scripts/maven-mirror.gradle ~/.gradle/init.d/maven-mirror.gradle
+
+      - name: Start live external heartbeat (issue comment)
+        run: |
+          set -uo pipefail
+          mkdir -p out
+          echo "starting: run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT" > /tmp/solidcraft-hb-label
+          setsid bash scripts/solidcraft-heartbeat.sh >> out/heartbeat.log 2>&1 &
+          echo $! > /tmp/solidcraft-hb.pid
+          sleep 4
+          cat out/heartbeat.log || true
+      - name: Build engine-b1 (15 - craft-script+oxc, format, math, ui-text, ...)
+        id: engine_b1
+        if: success() && contains(inputs.stages, 'engine')
+        env:
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+        run: |
+          set -uo pipefail
+          echo "engine-b1 (15 - craft-script+oxc, format, math, ui-text, ...) (run ${{ github.run_id }})" > /tmp/solidcraft-hb-label
+          mkdir -p out
+          python3 scripts/build-one-suite-app.py --app solidcraft --tag "$UPSTREAM_TAG" --out-dir out --only-packages "craft-plugin,craft-script,solidcraft-bookmarks,solidcraft-color,solidcraft-control,solidcraft-derive,solidcraft-feature-cam,solidcraft-format,solidcraft-icon-svg,solidcraft-image-orientation,solidcraft-kernel-api,solidcraft-math,solidcraft-panel-layout,solidcraft-profile,solidcraft-ui-text"
+      - name: Save target cache after engine-b1 (15 - craft-script+oxc, format, math, ui-text, ...)
+        if: always() && (steps.engine_b1.outcome == 'success' || steps.engine_b1.outcome == 'failure')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/solidcraft-target
+          key: solidcraft-target-v070-b1-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save sccache after engine-b1 (15 - craft-script+oxc, format, math, ui-text, ...)
+        if: always() && (steps.engine_b1.outcome == 'success' || steps.engine_b1.outcome == 'failure')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.sccache
+          key: solidcraft-sccache-v070-b1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Build engine-b2 (12 - geom, viewport, dynamics, render, views, kernel)
+        id: engine_b2
+        if: success() && contains(inputs.stages, 'engine')
+        env:
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+        run: |
+          set -uo pipefail
+          echo "engine-b2 (12 - geom, viewport, dynamics, render, views, kernel) (run ${{ github.run_id }})" > /tmp/solidcraft-hb-label
+          mkdir -p out
+          python3 scripts/build-one-suite-app.py --app solidcraft --tag "$UPSTREAM_TAG" --out-dir out --only-packages "craft-plugin-wasm,solidcraft-feature-route,solidcraft-geom,solidcraft-kernel-services,solidcraft-viewport,solidcraft-dynamics,solidcraft-feature-drawing,solidcraft-render,solidcraft-smlib,solidcraft-views,solidcraft-kernel-solidcore,solidcraft-kernel"
+      - name: Save target cache after engine-b2 (12 - geom, viewport, dynamics, render, views, kernel)
+        if: always() && (steps.engine_b2.outcome == 'success' || steps.engine_b2.outcome == 'failure')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/solidcraft-target
+          key: solidcraft-target-v070-b2-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save sccache after engine-b2 (12 - geom, viewport, dynamics, render, views, kernel)
+        if: always() && (steps.engine_b2.outcome == 'success' || steps.engine_b2.outcome == 'failure')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.sccache
+          key: solidcraft-sccache-v070-b2-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Build engine-b3 (13 - feature-* sketches/weld)
+        id: engine_b3
+        if: success() && contains(inputs.stages, 'engine')
+        env:
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+        run: |
+          set -uo pipefail
+          echo "engine-b3 (13 - feature-* sketches/weld) (run ${{ github.run_id }})" > /tmp/solidcraft-hb-label
+          mkdir -p out
+          python3 scripts/build-one-suite-app.py --app solidcraft --tag "$UPSTREAM_TAG" --out-dir out --only-packages "solidcraft-feature-cell-grid,solidcraft-feature-contact,solidcraft-feature-forms,solidcraft-feature-frames,solidcraft-feature-holes,solidcraft-feature-mesh-fit,solidcraft-feature-shaft-spline,solidcraft-feature-sheet-metal,solidcraft-sketch,solidcraft-weld-curved,solidcraft-feature-fabrication,solidcraft-feature-plastic,solidcraft-feature-weld"
+      - name: Save target cache after engine-b3 (13 - feature-* sketches/weld)
+        if: always() && (steps.engine_b3.outcome == 'success' || steps.engine_b3.outcome == 'failure')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/solidcraft-target
+          key: solidcraft-target-v070-b3-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save sccache after engine-b3 (13 - feature-* sketches/weld)
+        if: always() && (steps.engine_b3.outcome == 'success' || steps.engine_b3.outcome == 'failure')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.sccache
+          key: solidcraft-sccache-v070-b3-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Build engine-b4 (4 - doc, cadmpeg, io, engine)
+        id: engine_b4
+        if: success() && contains(inputs.stages, 'engine')
+        env:
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+        run: |
+          set -uo pipefail
+          echo "engine-b4 (4 - doc, cadmpeg, io, engine) (run ${{ github.run_id }})" > /tmp/solidcraft-hb-label
+          mkdir -p out
+          python3 scripts/build-one-suite-app.py --app solidcraft --tag "$UPSTREAM_TAG" --out-dir out --only-packages "solidcraft-doc,solidcraft-cadmpeg,solidcraft-io,solidcraft-engine"
+      - name: Save target cache after engine-b4 (4 - doc, cadmpeg, io, engine)
+        if: always() && (steps.engine_b4.outcome == 'success' || steps.engine_b4.outcome == 'failure')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/solidcraft-target
+          key: solidcraft-target-v070-b4-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save sccache after engine-b4 (4 - doc, cadmpeg, io, engine)
+        if: always() && (steps.engine_b4.outcome == 'success' || steps.engine_b4.outcome == 'failure')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.sccache
+          key: solidcraft-sccache-v070-b4-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Build ui-b1 (9 - control-egui, engine-cam, theme, ui-intent, ui-registry, ui-text-macros, viewport-gpu, window-gpu, space-mouse)
+        id: ui_u1
+        if: success() && contains(inputs.stages, 'ui')
+        env:
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+        run: |
+          set -uo pipefail
+          echo "ui-b1 (9 - control-egui, engine-cam, theme, ui-intent, ui-registry, ui-text-macros, viewport-gpu, window-gpu, space-mouse) (run ${{ github.run_id }})" > /tmp/solidcraft-hb-label
+          mkdir -p out
+          python3 scripts/build-one-suite-app.py --app solidcraft --tag "$UPSTREAM_TAG" --out-dir out --only-packages "solidcraft-control-egui,solidcraft-engine-cam,solidcraft-space-mouse,solidcraft-theme,solidcraft-ui-intent,solidcraft-ui-registry,solidcraft-ui-text-macros,solidcraft-viewport-gpu,solidcraft-window-gpu"
+      - name: Save target cache after ui-b1 (9 - control-egui, engine-cam, theme, ui-intent, ui-registry, ui-text-macros, viewport-gpu, window-gpu, space-mouse)
+        if: always() && (steps.ui_u1.outcome == 'success' || steps.ui_u1.outcome == 'failure')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/solidcraft-target
+          key: solidcraft-target-v070-u1-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save sccache after ui-b1 (9 - control-egui, engine-cam, theme, ui-intent, ui-registry, ui-text-macros, viewport-gpu, window-gpu, space-mouse)
+        if: always() && (steps.ui_u1.outcome == 'success' || steps.ui_u1.outcome == 'failure')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.sccache
+          key: solidcraft-sccache-v070-u1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Build ui-b2 (5 - engine-app, gpu, viewport-egui, ui-kit, look)
+        id: ui_u2
+        if: success() && contains(inputs.stages, 'ui')
+        env:
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+        run: |
+          set -uo pipefail
+          echo "ui-b2 (5 - engine-app, gpu, viewport-egui, ui-kit, look) (run ${{ github.run_id }})" > /tmp/solidcraft-hb-label
+          mkdir -p out
+          python3 scripts/build-one-suite-app.py --app solidcraft --tag "$UPSTREAM_TAG" --out-dir out --only-packages "solidcraft-engine-app,solidcraft-gpu,solidcraft-viewport-egui,solidcraft-ui-kit,solidcraft-look"
+      - name: Save target cache after ui-b2 (5 - engine-app, gpu, viewport-egui, ui-kit, look)
+        if: always() && (steps.ui_u2.outcome == 'success' || steps.ui_u2.outcome == 'failure')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/solidcraft-target
+          key: solidcraft-target-v070-u2-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save sccache after ui-b2 (5 - engine-app, gpu, viewport-egui, ui-kit, look)
+        if: always() && (steps.ui_u2.outcome == 'success' || steps.ui_u2.outcome == 'failure')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.sccache
+          key: solidcraft-sccache-v070-u2-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Build ui-b3 (1 - ui-egui)
+        id: ui_u3
+        if: success() && contains(inputs.stages, 'ui')
+        env:
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+        run: |
+          set -uo pipefail
+          echo "ui-b3 (1 - ui-egui) (run ${{ github.run_id }})" > /tmp/solidcraft-hb-label
+          mkdir -p out
+          python3 scripts/build-one-suite-app.py --app solidcraft --tag "$UPSTREAM_TAG" --out-dir out --only-packages "solidcraft-ui-egui"
+      - name: Save target cache after ui-b3 (1 - ui-egui)
+        if: always() && (steps.ui_u3.outcome == 'success' || steps.ui_u3.outcome == 'failure')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/solidcraft-target
+          key: solidcraft-target-v070-u3-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save sccache after ui-b3 (1 - ui-egui)
+        if: always() && (steps.ui_u3.outcome == 'success' || steps.ui_u3.outcome == 'failure')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.sccache
+          key: solidcraft-sccache-v070-u3-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Build final (app crate + Gradle APK + verify + publish)
+        id: final
+        if: success() && contains(inputs.stages, 'final')
+        env:
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+          RELEASE_TAG: v2026.12.22
+        run: |
+          set -uo pipefail
+          echo "final: solidcraft-android + gradle assembleRelease + verify + publish (run ${{ github.run_id }})" > /tmp/solidcraft-hb-label
+          mkdir -p out
+          python3 scripts/build-one-suite-app.py --app solidcraft --tag "$UPSTREAM_TAG" --release-tag "$RELEASE_TAG" --out-dir out
+
+      - name: Stop live external heartbeat
+        if: always()
+        run: |
+          if [ -f /tmp/solidcraft-hb.pid ]; then kill -- -"$(cat /tmp/solidcraft-hb.pid)" 2>/dev/null || kill "$(cat /tmp/solidcraft-hb.pid)" 2>/dev/null || true; fi
+          echo "== after =="; df -h /home/runner || true; free -m || true
+          if command -v sccache >/dev/null 2>&1; then sccache --show-stats >> out/progress.log 2>&1 || true; sccache --show-stats || true; fi
+
+      - name: Upload logs and APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: solidcraft-checkpoint-${{ github.run_id }}
+          path: out/*
+          if-no-files-found: ignore
+          retention-days: 14
