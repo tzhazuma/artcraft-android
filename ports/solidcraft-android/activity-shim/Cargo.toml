@@ -1,0 +1,25 @@
+[package]
+name = "solidcraft-android-activity-shim"
+description = "SolidCraft Android feature-unification shim: keeps eframe/winit's Android GameActivity backend enabled when cargo builds an isolated package batch without the app crate in the graph"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "solidcraft_android_activity_shim"
+path = "src/lib.rs"
+crate-type = ["rlib"]
+
+# Same Android declarations as apps/solidcraft-android (ports/solidcraft-android Cargo.toml):
+# built alongside every isolated `cargo build -p <batch>` so feature unification turns on
+# eframe/egui-winit/winit `android-game-activity` (otherwise android-activity compiles with no
+# backend and fails with E0583 `activity_impl` / "Either game-activity or native-activity must
+# be enabled as features").
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { workspace = true, default-features = false, features = [
+    "default_fonts",
+    "wgpu",
+    "android-game-activity",
+] }
+winit = { version = "0.30", default-features = false }

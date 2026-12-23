@@ -24,6 +24,14 @@ on:
         description: "tangency-labs/solidcraft tag"
         type: string
         default: "v0.70.0"
+      restore_target_key:
+        description: "Optional exact target cache key to restore (default: newest solidcraft-target-v070-*)"
+        type: string
+        default: ""
+      restore_sccache_key:
+        description: "Optional exact sccache cache key to restore (default: newest solidcraft-sccache-v070-*)"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -118,7 +126,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: /home/runner/.sccache
-          key: solidcraft-sccache-v070-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ inputs.restore_sccache_key || format('solidcraft-sccache-v070-{0}-{1}', github.run_id, github.run_attempt) }}
           restore-keys: |
             solidcraft-sccache-v070-
 
@@ -126,7 +134,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: /home/runner/solidcraft-target
-          key: solidcraft-target-v070-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ inputs.restore_target_key || format('solidcraft-target-v070-{0}-{1}', github.run_id, github.run_attempt) }}
           restore-keys: |
             solidcraft-target-v070-
 

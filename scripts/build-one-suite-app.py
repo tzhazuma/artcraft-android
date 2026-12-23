@@ -50,6 +50,12 @@ EXTRA = {
             "CARGO_INCREMENTAL": "0",
             "CARGO_BUILD_JOBS": "2",
         },
+        # Added to every isolated `-p` batch: enables eframe/winit's android-game-activity feature
+        # via feature unification (without it android-activity has no backend and fails E0583).
+        "synthetic_members": [
+            {"from": "ports/solidcraft-android/activity-shim", "dest": "apps/solidcraft-android-activity-shim"},
+        ],
+        "extra_stage_packages": ["solidcraft-android-activity-shim"],
         "replacements": [
             (
                 "crates/script/Cargo.toml",
@@ -498,6 +504,15 @@ def main():
          "--exclude", "upstream", "--exclude", "*.apk", overlay.rstrip("/") + "/", dest + "/"], check=True)
 
     patch_workspace_members(clone, pkg_dir)
+    for sm in extra.get("synthetic_members", []):
+        srcp = os.path.join(ROOT, sm["from"])
+        dstp = os.path.join(clone, sm["dest"])
+        if not os.path.isdir(srcp):
+            raise RuntimeError(f"synthetic member source missing: {srcp}")
+        if os.path.isdir(dstp):
+            shutil.rmtree(dstp)
+        shutil.copytree(srcp, dstp)
+        log(f"synthetic workspace member copied: {sm['dest']} from {sm['from']}")
     os.environ["ARTCRAFT_HOME"] = ROOT
 
     if extra.get("root_patch"):
@@ -597,27 +612,32 @@ def main():
         env[k] = v
     only_pkgs = [s.strip() for s in (args.only_packages or "").split(",") if s.strip()]
     if only_pkgs:
+        # One cargo invocation for the whole batch: feature unification then applies across the
+        # listed packages (the synthetic activity shim keeps eframe/winit's Android backend on).
+        for extra_pkg in extra.get("extra_stage_packages", []):
+            if extra_pkg not in only_pkgs:
+                only_pkgs.append(extra_pkg)
         t0 = time.time()
-        rc = 0
+        cmd = ["cargo", "ndk", "-t", "arm64-v8a", "build", *profile_args]
         for pkg in only_pkgs:
-            log(f"stage build: cargo ndk build {profile_args} -p {pkg}")
-            r = run(["cargo", "ndk", "-t", "arm64-v8a", "build", *profile_args, "-p", pkg], cwd=clone, env=env, log_path=cargo_log)
-            if r.returncode != 0:
-                errs = [ln for ln in r.stdout.splitlines() if re.match(r"^error(\[|:)", ln)]
-                log(f"stage {pkg} failed rc={r.returncode}; first errors:")
-                print(chr(10).join(errs[:40]))
-                print(chr(10).join(r.stdout.splitlines()[-40:]))
-                rc = r.returncode
-                meta["stageFailed"] = f"stage:{pkg}"
-                meta["errors"] = errs[:40]
-                break
-            log(f"stage {pkg} ok")
+            cmd += ["-p", pkg]
+        log(f"stage build: {' '.join(cmd)}")
+        r = run(cmd, cwd=clone, env=env, log_path=cargo_log)
+        errs = [ln for ln in r.stdout.splitlines() if re.match(r"^error(\[|:)", ln)]
         meta["cargoSeconds"] = int(time.time() - t0)
         meta["onlyPackages"] = only_pkgs
-        if rc == 0:
-            meta["stageFailed"] = None
+        if r.returncode != 0:
+            log(f"stage failed rc={r.returncode}; first errors:")
+            print(chr(10).join(errs[:40]))
+            print(chr(10).join(r.stdout.splitlines()[-40:]))
+            meta["stageFailed"] = "stage"
+            meta["errors"] = errs[:40]
+            write_meta(out_dir, app_short, meta)
+            raise SystemExit(r.returncode)
+        log(f"stage ok ({len(only_pkgs)} packages, {meta['cargoSeconds']}s)")
+        meta["stageFailed"] = None
         write_meta(out_dir, app_short, meta)
-        raise SystemExit(rc)
+        raise SystemExit(0)
     if args.check_only:
         check_env = env.copy()
         for k in ("CARGO_PROFILE_RELEASE_DEBUG", "CARGO_PROFILE_RELEASE_LTO"):
