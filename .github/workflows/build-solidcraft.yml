@@ -1,0 +1,187 @@
+name: Build SolidCraft (staged, swap, cargo cache)
+
+# SolidCraft's cold release build is long enough that GitHub-hosted runners were preempted /
+# shut down mid-job (exit 143, "runner has received a shutdown signal") before the APK was
+# published. This workflow splits the build into four stages that each fit comfortably in one
+# job, adds a 12 GB swapfile and frees disk, builds with debug=0/LTO off/strip/jobs=2, and caches
+# the cargo target dir (CARGO_TARGET_DIR=/home/runner/solidcraft-target) so a retry of a stage —
+# or the next stage — resumes instead of starting from zero. Stage order:
+#   kernel -> engine -> ui -> final (final = app crate + APK + verify + publish)
+# `final` with no prior cache is also a complete build (slower).
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: "Stage: kernel | engine | ui | final (final builds the APK and publishes it)"
+        type: choice
+        options: ["final", "ui", "engine", "kernel"]
+        default: "final"
+      upstream_tag:
+        description: "tangency-labs/solidcraft tag"
+        type: string
+        default: "v0.70.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ARTCRAFT_HOME: ${{ github.workspace }}
+      CARGO_TARGET_DIR: /home/runner/solidcraft-target
+      SCCACHE_DIR: /home/runner/.sccache
+      SCCACHE_CACHE_SIZE: 3G
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install NDK 28.2 and SDK packages
+        run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "platforms;android-35" "build-tools;36.0.0" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Free disk space and add a 12 GB swapfile
+        run: |
+          set -uo pipefail
+          echo "== before =="; df -h / /home/runner || true; free -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift /opt/microsoft /usr/local/lib/android/sdk/system-images /usr/local/lib/android/sdk/emulator /usr/local/lib/android/sdk/sources /usr/local/lib/android/sdk/ndk/26.* /usr/local/lib/android/sdk/ndk/27.* 2>/dev/null || true
+          sudo apt-get clean || true
+          if ! swapon --show | grep -q /swapfile; then
+            sudo fallocate -l 12G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=12288 status=none
+            sudo chmod 600 /swapfile
+            sudo mkswap /swapfile >/dev/null
+            sudo swapon /swapfile
+          fi
+          sudo sysctl -w vm.swappiness=20 >/dev/null || true
+          sudo sysctl -w vm.overcommit_memory=0 >/dev/null || true
+          echo "== swap =="; swapon --show || true
+          echo "== after =="; df -h / /home/runner || true; free -h
+
+      - name: Rust stable (aarch64-linux-android), cargo-ndk and sccache
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          rustup target add --toolchain stable aarch64-linux-android
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk --locked --version 4.1.2
+          fi
+          if ! command -v sccache >/dev/null 2>&1; then
+            sudo apt-get update -qq >/dev/null 2>&1 || true
+            sudo apt-get install -y -qq sccache >/dev/null 2>&1 || true
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          if command -v sccache >/dev/null 2>&1; then
+            echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+            sccache --version || true
+          else
+            echo "::warning::sccache not available; building without it"
+          fi
+
+      - name: Restore cargo registry/git cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-solidcraft-v070-${{ github.run_id }}
+          restore-keys: |
+            cargo-solidcraft-v070-
+            cargo-solidcraft-
+
+      - name: Restore sccache
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/.sccache
+          key: solidcraft-sccache-v070-${{ inputs.stage }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            solidcraft-sccache-v070-
+
+      - name: Restore cargo target dir (staged resume)
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/solidcraft-target
+          key: solidcraft-target-v070-${{ inputs.stage }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            solidcraft-target-v070-
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: inputs.stage == 'final'
+        with:
+          gradle-version: "9.6.1"
+
+      - name: Gradle Maven mirror init script
+        if: inputs.stage == 'final'
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp scripts/maven-mirror.gradle ~/.gradle/init.d/maven-mirror.gradle
+
+      - name: Build stage ${{ inputs.stage }}
+        id: build
+        env:
+          STAGE: ${{ inputs.stage }}
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+          RELEASE_TAG: v2026.12.22
+        run: |
+          set -uo pipefail
+          mkdir -p out
+          ( while true; do
+              { echo "---- $(date -u +%H:%M:%S)"; free -m | head -2; df -h /home/runner | tail -1; ps -eo rss,comm --sort=-rss | head -8; echo -n "target deps: "; ls "$CARGO_TARGET_DIR/aarch64-linux-android/release/deps" 2>/dev/null | wc -l; echo -n "target size: "; du -sh "$CARGO_TARGET_DIR" 2>/dev/null | cut -f1; } >> out/progress.log 2>&1
+              sleep 60
+            done ) &
+          HB=$!
+          case "$STAGE" in
+            kernel) PKGS="solidcraft-kernel" ;;
+            engine) PKGS="solidcraft-engine" ;;
+            ui)     PKGS="solidcraft-ui-egui" ;;
+            final)  PKGS="" ;;
+            *) echo "unknown stage $STAGE"; kill $HB 2>/dev/null || true; exit 2 ;;
+          esac
+          rc=0
+          if [ -n "$PKGS" ]; then
+            python3 scripts/build-one-suite-app.py --app solidcraft --tag "$UPSTREAM_TAG" --out-dir out --only-packages "$PKGS" || rc=$?
+          else
+            python3 scripts/build-one-suite-app.py --app solidcraft --tag "$UPSTREAM_TAG" --release-tag "$RELEASE_TAG" --out-dir out || rc=$?
+          fi
+          kill $HB 2>/dev/null || true
+          echo "== after =="; df -h /home/runner || true; free -m || true
+          if command -v sccache >/dev/null 2>&1; then sccache --show-stats >> out/progress.log 2>&1 || true; sccache --show-stats || true; fi
+          exit $rc
+
+      - name: Upload logs and APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: solidcraft-${{ inputs.stage }}
+          path: out/*
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Save cargo target dir cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/solidcraft-target
+          key: solidcraft-target-v070-${{ inputs.stage }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save sccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.sccache
+          key: solidcraft-sccache-v070-${{ inputs.stage }}-${{ github.run_id }}-${{ github.run_attempt }}

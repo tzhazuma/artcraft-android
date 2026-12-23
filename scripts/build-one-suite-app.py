@@ -34,13 +34,21 @@ EXTRA = {
     },
     "solidcraft": {
         "setup_scripts": ["patches/solidcraft-android/upstream/setup-arboard-stub.sh"],
+        # Staged builds restore a cached CARGO_TARGET_DIR on a fresh clone: make the sources look
+        # older than the restored artifacts so cargo reuses them instead of rebuilding everything.
+        "touch_sources_old": True,
         # No DWARF line tables and no thin LTO for the release build, and fewer parallel rustc
         # jobs: the cold build of this engine (truck/cadmpeg/oxc/egui) was killed by the hosted
         # runner at ~60 min twice. The APK works the same; only backtraces lose file:line.
         "cargo_env": {
             "CARGO_PROFILE_RELEASE_DEBUG": "0",
             "CARGO_PROFILE_RELEASE_LTO": "false",
-            "CARGO_BUILD_JOBS": "3",
+            "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "16",
+            "CARGO_PROFILE_RELEASE_STRIP": "symbols",
+            "CARGO_PROFILE_DEV_DEBUG": "0",
+            "CARGO_PROFILE_TEST_DEBUG": "0",
+            "CARGO_INCREMENTAL": "0",
+            "CARGO_BUILD_JOBS": "2",
         },
         "replacements": [
             (
@@ -435,6 +443,7 @@ def main():
     ap.add_argument("--out-dir", default="out")
     ap.add_argument("--no-publish", action="store_true")
     ap.add_argument("--check-only", action="store_true", help="run cargo check (dev, fast) and stop; no APK/publish")
+    ap.add_argument("--only-packages", default="", help="comma-separated cargo packages to build as a stage; stop after cargo, no APK/publish")
     args = ap.parse_args()
 
     manifest = json.load(open(os.path.join(ROOT, "scripts", "suite-apps.json"), encoding="utf-8"))
@@ -544,6 +553,12 @@ def main():
     if extra.get("craftlibs_clipboard_android"):
         patch_craftlibs_clipboard(clone, meta, setup_log)
 
+    if extra.get("touch_sources_old"):
+        r = run(["bash", "-c", f"find {clone} -type f -print0 | xargs -0 -r touch -d '2020-01-01 00:00:00'"], check=False)
+        if r.returncode != 0:
+            warn("touch_sources_old: could not reset source mtimes")
+        else:
+            log("reset clone source mtimes to 2020-01-01 so restored cargo artifacts stay fresh")
     pkg_toml = read_toml(os.path.join(dest, "Cargo.toml"))
     pkg_name = pkg_toml["package"]["name"]
     meta["packageName"] = pkg_name
@@ -580,6 +595,29 @@ def main():
     env.setdefault("CARGO_BUILD_JOBS", "4")
     for k, v in extra.get("cargo_env", {}).items():
         env[k] = v
+    only_pkgs = [s.strip() for s in (args.only_packages or "").split(",") if s.strip()]
+    if only_pkgs:
+        t0 = time.time()
+        rc = 0
+        for pkg in only_pkgs:
+            log(f"stage build: cargo ndk build {profile_args} -p {pkg}")
+            r = run(["cargo", "ndk", "-t", "arm64-v8a", "build", *profile_args, "-p", pkg], cwd=clone, env=env, log_path=cargo_log)
+            if r.returncode != 0:
+                errs = [ln for ln in r.stdout.splitlines() if re.match(r"^error(\[|:)", ln)]
+                log(f"stage {pkg} failed rc={r.returncode}; first errors:")
+                print(chr(10).join(errs[:40]))
+                print(chr(10).join(r.stdout.splitlines()[-40:]))
+                rc = r.returncode
+                meta["stageFailed"] = f"stage:{pkg}"
+                meta["errors"] = errs[:40]
+                break
+            log(f"stage {pkg} ok")
+        meta["cargoSeconds"] = int(time.time() - t0)
+        meta["onlyPackages"] = only_pkgs
+        if rc == 0:
+            meta["stageFailed"] = None
+        write_meta(out_dir, app_short, meta)
+        raise SystemExit(rc)
     if args.check_only:
         check_env = env.copy()
         for k in ("CARGO_PROFILE_RELEASE_DEBUG", "CARGO_PROFILE_RELEASE_LTO"):
