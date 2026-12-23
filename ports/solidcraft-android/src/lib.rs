@@ -103,14 +103,17 @@ fn android_main(app: AndroidApp) {
             }
             if let Some(rs) = &cc.wgpu_render_state {
                 let info = rs.adapter.get_info();
+                // 0.70: RenderState no longer carries the MSAA list; ask the GPU which sample counts
+                // this format supports (the desktop does the same through this helper).
+                let supported = solidcraft_ui_egui::gpu::supported_msaa_samples(&rs.adapter, &rs.device, rs.target_format, None);
                 log::info!(
                     "solidcraft-android: adapter {} ({:?}, {:?}), MSAA supported {:?}",
                     info.name.trim(),
                     info.backend,
                     info.device_type,
-                    rs.msaa_supported
+                    supported
                 );
-                let samples = if rs.msaa_supported.contains(&SCENE_SAMPLES) { SCENE_SAMPLES } else { 1 };
+                let samples = if supported.contains(&SCENE_SAMPLES) { SCENE_SAMPLES } else { 1 };
                 let scene = solve.set_wgpu_split(rs, DEPTH_BITS, STENCIL_BITS, samples);
                 log::info!("solidcraft-android: viewport pipelines installed, scene MSAA {scene}x");
                 // Headless pictures (thumbnails, save-as-mesh previews) draw on the GPU when it can.
