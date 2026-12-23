@@ -34,6 +34,14 @@ EXTRA = {
     },
     "solidcraft": {
         "setup_scripts": ["patches/solidcraft-android/upstream/setup-arboard-stub.sh"],
+        # No DWARF line tables and no thin LTO for the release build, and fewer parallel rustc
+        # jobs: the cold build of this engine (truck/cadmpeg/oxc/egui) was killed by the hosted
+        # runner at ~60 min twice. The APK works the same; only backtraces lose file:line.
+        "cargo_env": {
+            "CARGO_PROFILE_RELEASE_DEBUG": "0",
+            "CARGO_PROFILE_RELEASE_LTO": "false",
+            "CARGO_BUILD_JOBS": "3",
+        },
         "replacements": [
             (
                 "crates/script/Cargo.toml",
@@ -426,6 +434,7 @@ def main():
     ap.add_argument("--release-tag", default=None)
     ap.add_argument("--out-dir", default="out")
     ap.add_argument("--no-publish", action="store_true")
+    ap.add_argument("--check-only", action="store_true", help="run cargo check (dev, fast) and stop; no APK/publish")
     args = ap.parse_args()
 
     manifest = json.load(open(os.path.join(ROOT, "scripts", "suite-apps.json"), encoding="utf-8"))
@@ -569,6 +578,24 @@ def main():
     env["RUSTFLAGS"] = (f"--remap-path-prefix={os.path.expanduser('~')}=/build --remap-path-prefix={clone}=/src"
                         f" -C link-arg=-L{stub_dir}")
     env.setdefault("CARGO_BUILD_JOBS", "4")
+    for k, v in extra.get("cargo_env", {}).items():
+        env[k] = v
+    if args.check_only:
+        check_env = env.copy()
+        for k in ("CARGO_PROFILE_RELEASE_DEBUG", "CARGO_PROFILE_RELEASE_LTO"):
+            check_env.pop(k, None)
+        check_cmd = ["cargo", "ndk", "-t", "arm64-v8a", "check", "-p", pkg_name]
+        t0 = time.time()
+        r = run(check_cmd, cwd=clone, env=check_env, log_path=cargo_log)
+        errs = [ln for ln in r.stdout.splitlines() if re.match(r"^error(\[|:)", ln)]
+        meta["checkOnly"] = True
+        meta["cargoSeconds"] = int(time.time() - t0)
+        meta["stageFailed"] = None if r.returncode == 0 else "check"
+        meta["errors"] = errs[:60]
+        write_meta(out_dir, app_short, meta)
+        log(f"cargo check rc={r.returncode}; {len(errs)} error lines")
+        print(chr(10).join(errs[:60]))
+        raise SystemExit(0 if r.returncode == 0 else 2)
     cargo_cmd = ["cargo", "ndk", "-t", "arm64-v8a", "-o", f"apps/{pkg_dir}/jniLibs", "build",
                  *profile_args, "-p", pkg_name]
     t0 = time.time()

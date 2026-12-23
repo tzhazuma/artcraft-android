@@ -1,0 +1,70 @@
+name: Check solidcraft Android compile (cargo check)
+
+# Fast compile check for the solidcraft overlay: clones the upstream tag, applies the overlay and
+# the driver's solidcraft source edits, then runs `cargo ndk ... check -p solidcraft-android`
+# (dev profile, no codegen/link) to surface Rust errors in minutes instead of a 60-min release
+# build. Logs only; nothing is published.
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: "tangency-labs/solidcraft tag to check"
+        type: string
+        default: "v0.70.0"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install NDK 28.2
+        run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Rust stable (aarch64-linux-android) and cargo-ndk
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          rustup target add --toolchain stable aarch64-linux-android
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk --locked --version 4.1.2
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Restore cargo registry/git cache for solidcraft
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-solidcraft-check-${{ inputs.upstream_tag }}-${{ github.run_id }}
+          restore-keys: |
+            cargo-solidcraft-check-${{ inputs.upstream_tag }}-
+            cargo-solidcraft-${{ inputs.upstream_tag }}-
+            cargo-solidcraft-
+
+      - name: cargo check solidcraft-android
+        run: |
+          set -uo pipefail
+          mkdir -p out
+          python3 scripts/build-one-suite-app.py --app solidcraft --tag "${{ inputs.upstream_tag }}" --out-dir out --check-only
+
+      - name: Upload check logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-solidcraft
+          path: out/*
+          if-no-files-found: ignore
+          retention-days: 14
