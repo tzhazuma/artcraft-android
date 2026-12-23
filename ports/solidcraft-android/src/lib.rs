@@ -240,8 +240,8 @@ fn services(activity: usize, data_dir: Option<PathBuf>) -> Services {
         return services;
     };
     let open_dir = dir.clone();
-    services.pick_open = Some(Box::new(move |_extensions: &[&str]| {
-        // `extensions` would become the SAF `EXTRA_MIME_TYPES` filter; the port asks for every
+    services.pick_open = Some(Box::new(move |_filters: &[solidcraft_ui_egui::OpenFilter]| {
+        // `filters` would become the SAF `EXTRA_MIME_TYPES` filter; the port asks for every
         // type instead, because the device's document browser is happier with a broad list and
         // SolidCraft identifies a design by its contents anyway.
         pick_in_background(activity, open_dir.clone())
