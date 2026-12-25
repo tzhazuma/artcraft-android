@@ -1,0 +1,39 @@
+[package]
+name = "boxcraft-android"
+description = "BoxCraft on Android: eframe + wgpu shell on GameActivity, reusing the desktop engine and egui UI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# The workspace forbids `unsafe`; the Android entry point needs `#[unsafe(no_mangle)]` and the
+# process environment setup, so this crate follows the `crates/platform` precedent: `deny`, with
+# `#[allow(unsafe_code)]` on the entry only. Deliberately NOT `[lints] workspace = true`.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+too_many_arguments = "allow"
+type_complexity = "allow"
+
+[lib]
+name = "main"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+boxcraft-engine = { workspace = true }
+boxcraft-ui-egui = { workspace = true }
+craft-ui = { workspace = true }
+craft-behavior = { workspace = true }
+craft-platform = { workspace = true }
+egui = { workspace = true }
+log = "0.4"
+eframe = { version = "0.37", default-features = false, features = [
+    "default_fonts",
+    "wgpu",
+    "android-game-activity",
+] }
+winit = { version = "0.30", default-features = false }
+android_logger = "0.15"
