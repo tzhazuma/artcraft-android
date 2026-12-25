@@ -63,7 +63,7 @@ PY
 # 3. Repository-root files the copied sources embed relatively (`include_str!("../assets/...")`).
 for entry in assets docs licenses NOTICE LICENSE-MIT LICENSE-APACHE; do
     if [ -e "$CLONE/$entry" ]; then
-        ln -sfn "../../../$entry" "$DEST/$entry"
+        ln -sfn "../../$entry" "$DEST/$entry"
     fi
 done
 
