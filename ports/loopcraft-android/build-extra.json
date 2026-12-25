@@ -1,0 +1,3 @@
+{
+  "setup_scripts": ["ports/designcraft-android/upstream/setup-rfd-stub.sh"]
+}
