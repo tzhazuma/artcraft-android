@@ -1,0 +1,30 @@
+name: Re-sign release APKs with unified Mac debug keystore
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag whose APKs are re-signed and SHA256SUMS refreshed"
+        type: string
+        default: "v2026.12.25-candidates"
+
+permissions:
+  contents: write
+
+jobs:
+  resign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Android build-tools (apksigner)
+        run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0" >/dev/null
+      - name: Re-sign with Mac debug keystore and refresh SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAC_DEBUG_KEYSTORE_B64: ${{ secrets.MAC_DEBUG_KEYSTORE_B64 }}
+        run: python3 scripts/resign_mac.py "${{ inputs.release_tag }}"

@@ -457,7 +457,19 @@ def main():
     if args.app not in apps:
         raise SystemExit(f"unknown app {args.app}; known: {sorted(apps)}")
     cfg = apps[args.app]
-    extra = EXTRA.get(args.app, {})
+    extra = dict(EXTRA.get(args.app, {}))
+    oe_path = os.path.join(ROOT, cfg["overlay"], "build-extra.json")
+    if os.path.isfile(oe_path):
+        with open(oe_path, encoding="utf-8") as fh:
+            oe = json.load(fh)
+        for k, v in oe.items():
+            if k == "cargo_env" and isinstance(v, dict):
+                merged_env = dict(extra.get("cargo_env", {}))
+                merged_env.update(v)
+                extra["cargo_env"] = merged_env
+            else:
+                extra[k] = v
+        log(f"loaded overlay build-extra.json from {cfg['overlay']}")
     release_repo = os.environ.get("SUITE_RELEASE_REPO", manifest["release_repo"])
     release_tag = args.release_tag or manifest["release_tag"]
     out_dir = os.path.abspath(args.out_dir)
@@ -475,14 +487,23 @@ def main():
     upstream_tag = resolve_tag(cfg["repo"], args.tag)
     log(f"upstream tag: {upstream_tag}")
     setup_log = os.path.join(out_dir, f"{app_short}-setup.log")
-    run(["git", "clone", "--depth", "1", "--branch", upstream_tag,
-         f"https://github.com/{cfg['repo']}.git", clone], check=True, log_path=setup_log)
+    if re.fullmatch(r"[0-9a-fA-F]{40}", upstream_tag):
+        os.makedirs(clone, exist_ok=True)
+        run(["git", "init"], cwd=clone, check=True, log_path=setup_log)
+        run(["git", "remote", "add", "origin", f"https://github.com/{cfg['repo']}.git"], cwd=clone, check=True, log_path=setup_log)
+        r_fetch = run(["git", "fetch", "--depth", "1", "origin", upstream_tag], cwd=clone, log_path=setup_log)
+        if r_fetch.returncode != 0:
+            run(["git", "fetch", "--depth", "1", "origin", "main"], cwd=clone, check=True, log_path=setup_log)
+        run(["git", "checkout", "--detach", upstream_tag], cwd=clone, check=True, log_path=setup_log)
+    else:
+        run(["git", "clone", "--depth", "1", "--branch", upstream_tag,
+             f"https://github.com/{cfg['repo']}.git", clone], check=True, log_path=setup_log)
     upstream_sha = run(["git", "-C", clone, "rev-parse", "HEAD"], check=True).stdout.strip()
     log(f"upstream commit: {upstream_sha}")
 
     root_toml = read_toml(os.path.join(clone, "Cargo.toml"))
     ws = root_toml.get("workspace", {})
-    version = (ws.get("package") or {}).get("version") or upstream_tag.lstrip("v")
+    version = (ws.get("package") or {}).get("version") or (root_toml.get("package") or {}).get("version") or (upstream_tag.lstrip("v") if not re.fullmatch(r"[0-9a-fA-F]{40}", upstream_tag) else "0.0.0")
     log(f"upstream version: {version}")
 
     meta = {
