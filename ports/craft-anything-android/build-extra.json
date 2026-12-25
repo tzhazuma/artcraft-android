@@ -1,0 +1,6 @@
+{
+  "crates_io_patches": [
+    ["rfd", "../../ports/craft-anything-android/upstream/rfd-android"],
+    ["arboard", "../../ports/craft-anything-android/upstream/arboard-android"]
+  ]
+}

@@ -1,0 +1,124 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -20,7 +20,7 @@
+ tiny-skia = { version = "0.12", default-features = false, features = ["std"] }
+ # ui
+ egui = "0.37"
+-eframe = { version = "0.37", features = ["persistence"] }
++eframe = { version = "0.37", default-features = false, features = ["persistence"] }
+ rfd = "0.18"
+ craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "875531c29b68d98190d976ccb577536f03c908c8" }
+ craft-behavior = { git = "https://github.com/storytold/craft-libs", rev = "875531c29b68d98190d976ccb577536f03c908c8" }
+--- a/apps/stencilcraft/Cargo.toml
++++ b/apps/stencilcraft/Cargo.toml
+@@ -5,8 +5,9 @@
+ license.workspace = true
+ rust-version.workspace = true
+ description = "StencilCraft: the StencilCraft desktop app (cut preparation in pure Rust)"
++autobins = false
+ 
+-[[bin]]
++[lib]
+ name = "stencilcraft"
+ path = "src/main.rs"
+ 
+@@ -67,6 +68,9 @@
+ wasm-bindgen-futures = "0.4"
+ web-sys = { version = "0.3", features = ["Blob", "Document", "File", "HtmlAnchorElement", "HtmlCanvasElement", "KeyboardEvent", "Window", "Url"] }
+ 
++[target.'cfg(target_os = "android")'.dependencies]
++winit = { version = "0.30", default-features = false }
++
+ [build-dependencies]
+ # Icon + VERSIONINFO for stencilcraft.exe; build.rs only uses it when the target is Windows.
+ winresource = "0.1"
+--- a/apps/stencilcraft/src/framework.rs
++++ b/apps/stencilcraft/src/framework.rs
+@@ -136,7 +136,10 @@
+ ) -> Result<(), String> {
+     use craft_platform::clipboard::{Clipboard, SystemClipboard};
+     let ctx = &cc.egui_ctx;
++    #[cfg(not(target_os = "android"))]
+     let clipboard = SystemClipboard::new().with_wayland_display(cc.winit_window().cloned());
++    #[cfg(target_os = "android")]
++    let clipboard = SystemClipboard::new();
+     let wake = root_wake(ctx);
+     let system = SystemReader::start(move || wake.wake());
+     let spec = spec(
+--- a/apps/stencilcraft/src/main.rs
++++ b/apps/stencilcraft/src/main.rs
+@@ -5,7 +5,7 @@
+ //! All user-visible document mutations route through `stencilcraft_engine::Command`; canvas
+ //! painting and geometry conversions live in `stencilcraft_ui_egui`.
+ 
+-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
++#![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
+ 
+ use crate::framework::{CMD_ALT, CMD_SHIFT, SHIFT_ALT, take_shortcut};
+ use craft_behavior::{IconId, Selection};
+@@ -1525,7 +1525,7 @@
+ }
+ 
+ #[cfg(not(target_arch = "wasm32"))]
+-fn main() -> Result<(), String> {
++pub fn desktop_main() -> Result<(), String> {
+     let argv: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+     // Plain `--version` or `--help` are answered before logging, root validation, or any window.
+     if build_flavor::version_query(&argv) {
+@@ -14954,3 +14954,56 @@
+ mod uat_phase6;
+ #[cfg(test)]
+ mod ui_e2e;
++
++
++/// Android's entry point: the same window, Craft framework runtime and `StencilApp` the desktop
++/// `desktop_main` opens, started from `android_main` with eframe's GameActivity backend. No CLI,
++/// launch profiles or control socket: the app starts on a new document.
++#[cfg(target_os = "android")]
++pub fn android_run(
++    android_app: winit::platform::android::activity::AndroidApp,
++    _data_dir: Option<std::path::PathBuf>,
++) -> Result<(), String> {
++    let app_title = "StencilCraft";
++    let mut viewport = egui::ViewportBuilder::default()
++        .with_inner_size([1120.0, 760.0])
++        .with_title(app_title);
++    if let Ok(rgba) = craft_raster_codecs::common::decode_rgba(
++        APP_ICON_PNG,
++        craft_raster_codecs::common::DecodeLimits::default(),
++    ) {
++        let (w, h) = rgba.dimensions();
++        viewport = viewport.with_icon(egui::IconData {
++            rgba: rgba.into_raw(),
++            width: w,
++            height: h,
++        });
++    }
++    let install_frame = craft_window::policy::decide_for(
++        craft_window::Prefix::new("STENCILCRAFT"),
++        craft_window::policy::Backend::from_env(),
++        craft_window::policy::TitleBarPref::Integrated,
++    );
++    let viewport = craft_window::policy::apply(viewport, &install_frame.frame);
++    let mut app = StencilApp::new(None);
++    app.open_new_document(0);
++    let options = eframe::NativeOptions {
++        android_app: Some(android_app),
++        viewport,
++        ..Default::default()
++    };
++    eframe::run_native(
++        "stencilcraft",
++        options,
++        Box::new(move |cc| {
++            framework::install(cc, install_frame)?;
++            let mut app = app.with_egui(cc);
++            app.object_clipboard = Some(craft_ui::runtime::commands::ClipboardHandle::of(
++                &cc.egui_ctx,
++            ));
++            app.native_menu = menus::native::State::install(&app, &cc.egui_ctx);
++            Ok(Box::new(app))
++        }),
++    )
++    .map_err(|e| format!("stencilcraft: {e}"))
++}

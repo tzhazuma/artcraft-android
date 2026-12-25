@@ -1,0 +1,8 @@
+{
+  "crates_io_patches": [
+    ["rfd", "../../ports/stencilcraft-android/upstream/rfd-android"],
+    ["arboard", "../../ports/stencilcraft-android/upstream/arboard-android"]
+  ],
+  "craftlibs_clipboard_android": true,
+  "root_patch": "ports/stencilcraft-android/upstream.patch"
+}
