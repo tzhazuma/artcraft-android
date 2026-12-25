@@ -1,0 +1,15 @@
+{
+  "crates_io_patches": [
+    [
+      "rfd",
+      "../../ports/anicraft-android/upstream/rfd-android"
+    ],
+    [
+      "arboard",
+      "../../ports/anicraft-android/upstream/arboard-android"
+    ]
+  ],
+  "setup_scripts": [
+    "ports/anicraft-android/upstream/setup-anicraft-src.sh"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "crates_io_patches": [
+    [
+      "rfd",
+      "../../ports/materialcraft-android/upstream/rfd-android"
+    ]
+  ],
+  "craftlibs_clipboard_android": true
+}

@@ -1,0 +1,8 @@
+{
+  "crates_io_patches": [
+    [
+      "rfd",
+      "../../ports/texturecraft-android/upstream/rfd-android"
+    ]
+  ]
+}

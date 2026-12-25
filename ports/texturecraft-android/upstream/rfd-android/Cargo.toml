@@ -1,0 +1,22 @@
+[package]
+name = "rfd"
+version = "0.17.2"
+edition = "2021"
+license = "MIT"
+description = "Android build shim for rfd: the real crate has no Android backend, so every dialog answers cancelled/none. File picking on Android belongs to the Storage Access Framework, not rfd. Superset of the surface the Craft apps and craft-dialogs use (sync FileDialog/MessageDialog and the async variants)."
+publish = false
+
+[workspace]
+
+[dependencies]
+raw-window-handle = "0.6.2"
+
+[features]
+default = []
+file-handle-inner = []
+xdg-portal = []
+gtk3 = []
+wayland = []
+common-controls-v6 = []
+async-std = []
+tokio = []

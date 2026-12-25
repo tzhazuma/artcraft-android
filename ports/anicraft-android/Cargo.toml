@@ -1,0 +1,51 @@
+[package]
+name = "anicraft-android"
+description = "AniCraft on Android: eframe + wgpu shell on GameActivity, reusing the desktop app's egui UI and engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# The workspace forbids `unsafe`; the Android entry point needs `#[unsafe(no_mangle)]` and
+# `env::set_var` (unsafe in edition 2024), so this crate uses `deny` with local `allow`s instead
+# of inheriting the workspace `forbid`.
+[lints.rust]
+unsafe_code = "deny"
+
+[lib]
+name = "main"
+crate-type = ["cdylib"]
+
+[build-dependencies]
+# The upstream build.rs (copied in by upstream/setup-anicraft-src.sh) compiles on the host; the
+# Windows icon embed is a no-op off Windows.
+winresource = "0.1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+anicraft-geom = { workspace = true }
+anicraft-doc = { workspace = true }
+anicraft-render = { workspace = true }
+anicraft-engine = { workspace = true }
+anicraft-audio = { workspace = true }
+anicraft-guide = { workspace = true }
+anicraft-cli = { path = "../../crates/cli" }
+egui = { workspace = true }
+serde = { workspace = true }
+fontdb = { workspace = true }
+serde_json = { workspace = true }
+web-time = { workspace = true }
+sys-locale = "0.3"
+# No `glow`/`accesskit`: wgpu on GameActivity only (the desktop `glow` fallback is cfg-gated out
+# of the copied startup.rs/app.rs by the setup script).
+eframe = { version = "0.37", default-features = false, features = [
+    "default_fonts",
+    "wgpu",
+    "android-game-activity",
+] }
+rfd = "0.17"
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
+craft-update = { git = "https://github.com/storytold/craft-libs", rev = "6ac2a6a34ae83fc0f0bfb25a569ba6388b72266a" }
+pollster = { workspace = true }
+winit = { version = "0.30", default-features = false }
+android_logger = "0.15"
+log = "0.4"
