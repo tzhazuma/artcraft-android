@@ -25,6 +25,10 @@ crate-type = ["cdylib"]
 [target.'cfg(target_os = "android")'.dependencies]
 loopcraft-engine = { workspace = true }
 loopcraft-ui-egui = { workspace = true }
+# Hardware audio out: the desktop app's cpal host (`apps/loopcraft/src/audio_out.rs`, included
+# by path) pulls the renderer on cpal's default Android host, AAudio.
+loopcraft-audio = { workspace = true }
+cpal = { workspace = true }
 egui = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }

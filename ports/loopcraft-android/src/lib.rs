@@ -2,13 +2,27 @@
 //!
 //! The engine, timeline, mixer and theme are untouched: the same [`loopcraft_engine::Session`] and
 //! [`loopcraft_ui_egui::LoopcraftApp`] the desktop shell builds are wired up here.
+//!
+//! Audio output is the desktop app's own cpal host (`apps/loopcraft/src/audio_out.rs`, included by
+//! path): on Android cpal's default host is AAudio, so opening the stream through
+//! [`loopcraft_ui_egui::AudioSettingsHost`] is what gives LoopCraft real hardware playback. The
+//! desktop shell attaches that same host; without it the renderer is mixed but nothing pulls it.
 #![cfg(target_os = "android")]
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use loopcraft_engine::Session;
 use loopcraft_ui_egui::{LoopcraftApp, SystemReader};
 use winit::platform::android::activity::AndroidApp;
+
+/// The desktop app's cpal output host and the song clock it renders with. `apps/loopcraft` is a
+/// binary crate, so its modules are included here by path: the same stream lifecycle (open,
+/// fallback, retune, watchdog) runs against AAudio.
+#[path = "../../loopcraft/src/song_clock.rs"]
+mod song_clock;
+#[path = "../../loopcraft/src/audio_out.rs"]
+mod audio_out;
 
 const TOUCH_SCALE: f32 = 1.0;
 
@@ -54,6 +68,12 @@ fn android_main(app: AndroidApp) {
         log::warn!("loopcraft-android: file.new failed: {e}");
     }
 
+    // The audio output: the same cpal/AAudio host the desktop app attaches. It pulls frames from
+    // the session's renderer once the settings host opens the device (on the first frame).
+    let input_device = Arc::new(Mutex::new(String::new()));
+    let clock = Arc::new(song_clock::SongClock::default());
+    let audio = audio_out::AudioHost::new(session.renderer.clone(), input_device).with_clock(clock);
+
     let options = eframe::NativeOptions {
         android_app: Some(app),
         viewport: egui::ViewportBuilder::default()
@@ -69,9 +89,12 @@ fn android_main(app: AndroidApp) {
             setup_fonts(&cc.egui_ctx);
             let ctx = cc.egui_ctx.clone();
             let system = SystemReader::start(move || ctx.request_repaint());
-            let app = LoopcraftApp::new(session)
+            let mut app = LoopcraftApp::new(session)
                 .install(cc, system)
                 .map_err(|e| format!("LoopCraft install: {e}"))?;
+            let wake = cc.egui_ctx.clone();
+            app.attach_audio_settings(Box::new(audio.with_waker(move || wake.request_repaint())));
+            log::info!("loopcraft-android: cpal audio host attached (AAudio stream opens with the first frame)");
             Ok(Box::new(TouchShell::new(app, data_dir)))
         }),
     );
@@ -131,6 +154,35 @@ impl TouchShell {
             rect.height().round(),
         );
     }
+
+    /// A prominent transport bar for the phone: drives the same engine commands as the toolbar's
+    /// play button (`transport.play` / `transport.stop`), which makes the cpal stream audible.
+    /// On a brand-new empty project nothing plays, so "Demo + Play" loads the bundled First Light
+    /// song first, giving an immediate audible test of the AAudio output.
+    fn audio_bar(&mut self, ctx: &egui::Context) {
+        egui::Area::new(egui::Id::new("loopcraft-android-audio-bar"))
+            .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(12.0, -12.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        if ui.add(egui::Button::new(egui::RichText::new("▶ Play").size(18.0))).clicked() {
+                            log::info!("loopcraft-android: Play pressed");
+                            self.app.invoke("transport.play");
+                        }
+                        if ui.add(egui::Button::new(egui::RichText::new("■ Stop").size(18.0))).clicked() {
+                            log::info!("loopcraft-android: Stop pressed");
+                            self.app.invoke("transport.stop");
+                        }
+                        if ui.add(egui::Button::new(egui::RichText::new("♪ Demo + Play").size(18.0))).clicked() {
+                            log::info!("loopcraft-android: loading demo song 'First Light' and playing it");
+                            self.app.invoke("file.openDemo");
+                            self.app.invoke("transport.play");
+                        }
+                    });
+                });
+            });
+    }
 }
 
 impl eframe::App for TouchShell {
@@ -157,6 +209,7 @@ impl eframe::App for TouchShell {
         {
             self.theme_fonts_live = true;
         }
+        self.audio_bar(ui.ctx());
     }
 
     fn on_exit(&mut self) {
