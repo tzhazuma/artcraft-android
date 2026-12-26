@@ -8,7 +8,10 @@
 #      (app::on_exit's `Option<&glow::Context>` parameter, startup::Attempt::options' Renderer::Glow);
 #   3. symlink the repository-root files the source embeds with include_str!/include_bytes!
 #      (assets/, docs/, licenses/, NOTICE, LICENSE-*);
-#   4. copy build.rs (it emits ANICRAFT_BUILT_VERSION / ANICRAFT_BUILD_SHA and the font tables).
+#   4. copy build.rs (it emits ANICRAFT_BUILT_VERSION / ANICRAFT_BUILD_SHA, the font tables,
+#      and on Android the `--no-as-needed -laaudio` link args so the empty libaaudio.so stub
+#      the shared driver links stays a DT_NEEDED entry; the system libaaudio.so provides the
+#      AAudio symbols at runtime).
 #
 # Idempotent. Run after the overlay is rsynced into the clone:
 #   ports/anicraft-android/upstream/setup-anicraft-src.sh <clone-dir>
@@ -69,4 +72,30 @@ done
 
 # 4. The upstream build script: version env vars, feature cfgs and the font tables.
 cp "$CLONE/build.rs" "$DEST/build.rs"
+/usr/bin/python3 - "$DEST/build.rs" <<'PY'
+import pathlib, sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+marker = "ANICRAFT_ANDROID_AAUDIO_LINK"
+anchor = "fn main() {\n"
+if marker in text:
+    print("patched build.rs AAudio link args (already present)")
+elif anchor not in text:
+    raise SystemExit("FAIL: build.rs fn main() anchor not found")
+else:
+    inject = (
+        anchor
+        + "    // ANICRAFT_ANDROID_AAUDIO_LINK: cpal's Android AAudio backend calls the AAudio C API.\n"
+        + "    // The shared driver links an empty libaaudio.so stub through -L; rustc's --as-needed\n"
+        + "    // drops it, leaving undefined AAudio symbols with no DT_NEEDED entry. Force the entry\n"
+        + "    // so Android's linker loads the system libaaudio.so at runtime.\n"
+        + "    if std::env::var(\"CARGO_CFG_TARGET_OS\").as_deref() == Ok(\"android\") {\n"
+        + "        println!(\"cargo:rustc-link-arg=-Wl,--no-as-needed\");\n"
+        + "        println!(\"cargo:rustc-link-arg=-laaudio\");\n"
+        + "    }\n"
+    )
+    path.write_text(text.replace(anchor, inject, 1), encoding="utf-8", newline="\n")
+    print("patched build.rs AAudio link args (android)")
+PY
 echo "anicraft overlay sources prepared in $DEST"

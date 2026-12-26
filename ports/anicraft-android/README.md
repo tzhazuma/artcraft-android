@@ -28,8 +28,11 @@ shaders and otherwise opens its own wgpu device or falls back to the CPU oracle.
 preference (`Prefs::default().stage_renderer`) is `StageRenderer::Gpu`. `sound-output` builds cpal
 0.18, whose Android host is AAudio (`ndk` audio bindings + JNI); the shared driver supplies the
 `libaaudio.so` linker stub and Android provides the real library at runtime (API 26+, overlay
-minSdk 31). No Android permission is needed for playback; the output stream opens on the first
-play.
+minSdk 31). Because that stub is empty, rustc's `--as-needed` would drop it; the setup script also
+patches the copied `build.rs` to emit `cargo:rustc-link-arg=-Wl,--no-as-needed` and
+`cargo:rustc-link-arg=-laaudio` on Android, keeping `libaaudio.so` in `DT_NEEDED` so the system
+library's AAudio symbols resolve when `libmain.so` loads. No Android permission is needed for
+playback; the output stream opens on the first play.
 
 The per-app configuration lives in `build-extra.json` (merged into the shared driver's `EXTRA`):
 
