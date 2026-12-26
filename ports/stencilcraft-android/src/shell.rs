@@ -659,8 +659,13 @@ impl AndroidShell {
 }
 
 impl eframe::App for AndroidShell {
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        self.inner.update(ctx, frame);
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.inner.logic(ctx, frame);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.inner.ui(ui, frame);
+        let ctx = ui.ctx().clone();
         if !self.refreshed_once {
             self.refreshed_once = true;
             self.refresh_usb();
@@ -669,11 +674,23 @@ impl eframe::App for AndroidShell {
         if self.is_running() {
             ctx.request_repaint_after(Duration::from_millis(150));
         }
-        self.panel(ctx);
+        self.panel(&ctx);
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         self.inner.save(storage);
+    }
+
+    fn on_exit(&mut self) {
+        self.inner.on_exit();
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        self.inner.raw_input_hook(ctx, raw_input);
+    }
+
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        self.inner.clear_color(visuals)
     }
 }
 

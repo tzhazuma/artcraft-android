@@ -12,8 +12,9 @@ import android.hardware.usb.UsbDeviceConnection;
 import android.hardware.usb.UsbEndpoint;
 import android.hardware.usb.UsbInterface;
 import android.hardware.usb.UsbManager;
-import android.os.Build;
 import android.util.Log;
+
+import androidx.core.content.ContextCompat;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -55,7 +56,7 @@ public final class UsbBridge {
     private volatile String lastError = "";
     private volatile boolean permissionGranted = false;
     private volatile CountDownLatch permissionLatch;
-    private boolean receiverRegistered = false;
+    private volatile boolean receiverRegistered = false;
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override
@@ -225,11 +226,8 @@ public final class UsbBridge {
             try {
                 if (!receiverRegistered) {
                     IntentFilter filter = new IntentFilter(ACTION_USB_PERMISSION);
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        activity.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
-                    } else {
-                        activity.registerReceiver(receiver, filter);
-                    }
+                    ContextCompat.registerReceiver(
+                            activity, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
                     receiverRegistered = true;
                 }
             } catch (Throwable t) {
