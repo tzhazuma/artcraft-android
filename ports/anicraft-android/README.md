@@ -79,7 +79,7 @@ rewritten to the upstream workspace version by the driver). `MainActivity` is a 
   patches the two desktop-only eframe/glow spots, symlinks embedded root files and copies `build.rs`.
 - `android/` — the Gradle project (same template as cadcraft/deckcraft/designcraft).
 
-## Verification (run 51761528126, job 160017870502)
+## Verification (run 51908414286, job 160487959025)
 
 | check | result |
 |---|---|
@@ -87,11 +87,14 @@ rewritten to the upstream workspace version by the driver). `MainActivity` is a 
 | package (aapt2 badging) | `ai.storyteller.anicraft` |
 | versionName / versionCode | `0.3.0` / `3000` |
 | native-code | `arm64-v8a` |
-| `lib/arm64-v8a/libmain.so` in APK | true (51182120 bytes) |
+| `lib/arm64-v8a/libmain.so` in APK | true (51857712 bytes) |
 | `zipalign -c -P 16 4` | true |
 | `llvm-readelf -h` machine | AArch64 |
 | path strings in libmain.so | /Users/=0, /home/runner=1, /src/apps/=0 |
-| cargo build (release, arm64-v8a) | 389 s |
+| cargo build (release, arm64-v8a) | 512 s |
+| `gpu-stage` compiled | `Compiling anicraft-gpu v0.3.0` (+ `wgpu v30.0.1`); 149 `wgpu` strings in libmain.so |
+| `sound-output` compiled | `Compiling cpal v0.18.2` (+ `ndk v0.9.0`, `jni v0.22.4`); 22 `U AAudio*` dynsyms; `DT_NEEDED libaaudio.so` with `BIND_NOW` |
+| APK size / sha256 | 48072220 bytes / `efa6bbdef408da4db734f6be8cfc1916d822dbcf32089ce962886993c76fabe5` |
 
 ## Known Android UI gaps
 
