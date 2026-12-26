@@ -391,7 +391,7 @@ impl AiSetup {
         let key = (!typed.is_empty()).then_some(typed);
         let name = cfg.name.clone();
         self.hub
-            .add_backend(cfg, key)
+            .add_backend(cfg.clone(), key)
             .map_err(|e| tool_msg(e.message, e.remediation))?;
         let mut failures = Vec::new();
         for role in [Role::Lead, Role::Builder, Role::Worker] {
