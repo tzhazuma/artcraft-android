@@ -10,7 +10,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eframe::egui;
-use eframe::App as _;
 use stencilcraft::StencilApp;
 use stencilcraft_machine as machine;
 
@@ -713,7 +712,7 @@ fn run_cut(
     }
 }
 
-fn send_over<T: machine::Transport>(
+fn send_over<T: machine::Transport + 'static>(
     caps: &machine::Capabilities,
     job: &machine::CutJob,
     transport: T,
