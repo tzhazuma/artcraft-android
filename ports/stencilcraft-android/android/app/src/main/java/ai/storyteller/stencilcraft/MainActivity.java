@@ -298,4 +298,97 @@ public class MainActivity extends com.google.androidgamesdk.GameActivity {
         }
         return name.replace('/', '_');
     }
+
+    // ---- Android cutting transports (USB OTG bulk + Bluetooth SPP RFCOMM) ---------------------
+    // The Rust cutter worker attaches to this activity through JNI (src/jni_bridge.rs) and calls
+    // these methods; each delegates to a bridge that owns the Android framework handles.
+
+    private UsbBridge usbBridge;
+    private BtBridge btBridge;
+
+    private synchronized UsbBridge usb() {
+        if (usbBridge == null) {
+            usbBridge = new UsbBridge(this);
+        }
+        return usbBridge;
+    }
+
+    private synchronized BtBridge bt() {
+        if (btBridge == null) {
+            btBridge = new BtBridge(this);
+        }
+        return btBridge;
+    }
+
+    public String usbListDevicesJson() {
+        return usb().listDevicesJson();
+    }
+
+    public boolean usbHostSupported() {
+        return usb().hostSupported();
+    }
+
+    public boolean usbHasPermission(int deviceId) {
+        return usb().hasPermission(deviceId);
+    }
+
+    public boolean usbRequestAndOpen(int deviceId, int timeoutMs) {
+        return usb().requestAndOpen(deviceId, timeoutMs);
+    }
+
+    public boolean usbWrite(byte[] data) {
+        return usb().write(data);
+    }
+
+    public byte[] usbRead(int timeoutMs) {
+        return usb().read(timeoutMs);
+    }
+
+    public void usbClose() {
+        usb().close();
+    }
+
+    public boolean usbIsConnected() {
+        return usb().isConnected();
+    }
+
+    public String usbLastError() {
+        return usb().lastError();
+    }
+
+    public String btListBondedJson() {
+        return bt().listBondedJson();
+    }
+
+    public boolean btHasConnectPermission() {
+        return bt().hasConnectPermission();
+    }
+
+    public void btRequestConnectPermission() {
+        bt().requestConnectPermission();
+    }
+
+    public boolean btConnectSpp(String mac, int timeoutMs) {
+        return bt().connectSpp(mac, timeoutMs);
+    }
+
+    public boolean btWrite(byte[] data) {
+        return bt().write(data);
+    }
+
+    public byte[] btRead(int timeoutMs) {
+        return bt().read(timeoutMs);
+    }
+
+    public void btClose() {
+        bt().close();
+    }
+
+    public boolean btIsConnected() {
+        return bt().isConnected();
+    }
+
+    public String btLastError() {
+        return bt().lastError();
+    }
 }

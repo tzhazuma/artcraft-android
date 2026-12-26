@@ -65,11 +65,10 @@
      let argv: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
      // Plain `--version` or `--help` are answered before logging, root validation, or any window.
      if build_flavor::version_query(&argv) {
-@@ -14954,3 +14954,56 @@
+@@ -14954,3 +14954,69 @@
  mod uat_phase6;
  #[cfg(test)]
  mod ui_e2e;
-+
 +
 +/// Android's entry point: the same window, Craft framework runtime and `StencilApp` the desktop
 +/// `desktop_main` opens, started from `android_main` with eframe's GameActivity backend. No CLI,
@@ -79,6 +78,20 @@
 +    android_app: winit::platform::android::activity::AndroidApp,
 +    _data_dir: Option<std::path::PathBuf>,
 +) -> Result<(), String> {
++    android_run_with(android_app, _data_dir, |app| Box::new(app))
++}
++
++/// Like [`android_run`], but lets the caller wrap the initialized `StencilApp` in another
++/// `eframe::App` (the Android overlay adds its USB OTG / Bluetooth SPP cutting window there).
++#[cfg(target_os = "android")]
++pub fn android_run_with<F>(
++    android_app: winit::platform::android::activity::AndroidApp,
++    _data_dir: Option<std::path::PathBuf>,
++    wrap: F,
++) -> Result<(), String>
++where
++    F: FnOnce(StencilApp) -> Box<dyn eframe::App> + 'static,
++{
 +    let app_title = "StencilCraft";
 +    let mut viewport = egui::ViewportBuilder::default()
 +        .with_inner_size([1120.0, 760.0])
@@ -117,7 +130,7 @@
 +                &cc.egui_ctx,
 +            ));
 +            app.native_menu = menus::native::State::install(&app, &cc.egui_ctx);
-+            Ok(Box::new(app))
++            Ok(wrap(app))
 +        }),
 +    )
 +    .map_err(|e| format!("stencilcraft: {e}"))
