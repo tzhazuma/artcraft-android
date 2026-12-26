@@ -17,7 +17,6 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.SocketTimeoutException;
 import java.util.Arrays;
 import java.util.Set;
 import java.util.UUID;
@@ -241,8 +240,10 @@ public final class BtBridge {
     }
 
     /**
-     * Read up to one chunk within {@code timeoutMs}. Returns an empty array on timeout, or
-     * {@code null} when the link is closed/failed.
+     * Read whatever has arrived within {@code timeoutMs}. {@link android.bluetooth.BluetoothSocket}
+     * has no read timeout setter, so poll {@link InputStream#available()} until the deadline; once
+     * bytes are available read them without blocking for another packet. Returns an empty array on
+     * timeout, or {@code null} when the link is closed/failed.
      */
     public byte[] read(int timeoutMs) {
         InputStream in;
@@ -255,17 +256,34 @@ public final class BtBridge {
             lastError = "Bluetooth not connected";
             return null;
         }
+        long deadline = System.currentTimeMillis() + Math.max(1, timeoutMs);
         try {
-            s.setSoTimeout(Math.max(1, timeoutMs));
-            byte[] buffer = new byte[READ_BUFFER];
-            int count = in.read(buffer);
-            if (count <= 0) {
-                lastError = "SPP peer closed the connection";
-                return null;
+            while (true) {
+                if (!s.isConnected()) {
+                    lastError = "SPP peer closed the connection";
+                    return null;
+                }
+                int available = in.available();
+                if (available > 0) {
+                    byte[] buffer = new byte[Math.min(Math.max(available, 1), READ_BUFFER)];
+                    int count = in.read(buffer, 0, buffer.length);
+                    if (count <= 0) {
+                        lastError = "SPP peer closed the connection";
+                        return null;
+                    }
+                    return Arrays.copyOf(buffer, count);
+                }
+                if (System.currentTimeMillis() >= deadline) {
+                    return new byte[0];
+                }
+                try {
+                    Thread.sleep(20);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    lastError = "interrupted waiting for Bluetooth data";
+                    return null;
+                }
             }
-            return Arrays.copyOf(buffer, count);
-        } catch (SocketTimeoutException e) {
-            return new byte[0];
         } catch (IOException e) {
             lastError = "SPP read: " + e.getMessage();
             Log.w(TAG, lastError, e);
