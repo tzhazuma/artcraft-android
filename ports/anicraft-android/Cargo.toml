@@ -16,6 +16,15 @@ unsafe_code = "deny"
 name = "main"
 crate-type = ["cdylib"]
 
+[features]
+# The upstream root package's defaults (`default = ["sound-output", "gpu-stage"]`): the stage is
+# drawn by anicraft-gpu on wgpu (sharing the window's device when it runs on wgpu, CPU fallback
+# otherwise) and playback goes through cpal (AAudio on Android). The copied upstream build.rs
+# turns these into cfg(gpu_stage) / cfg(sound_output).
+default = ["gpu-stage", "sound-output"]
+gpu-stage = ["dep:anicraft-gpu"]
+sound-output = ["dep:cpal"]
+
 [build-dependencies]
 # The upstream build.rs (copied in by upstream/setup-anicraft-src.sh) compiles on the host; the
 # Windows icon embed is a no-op off Windows.
@@ -29,6 +38,9 @@ anicraft-engine = { workspace = true }
 anicraft-audio = { workspace = true }
 anicraft-guide = { workspace = true }
 anicraft-cli = { path = "../../crates/cli" }
+# GPU stage renderer (upstream `gpu-stage` feature): uses the same wgpu (30) that eframe's
+# egui-wgpu brings, so the tree keeps one wgpu build.
+anicraft-gpu = { workspace = true, optional = true }
 egui = { workspace = true }
 serde = { workspace = true }
 fontdb = { workspace = true }
@@ -49,3 +61,7 @@ pollster = { workspace = true }
 winit = { version = "0.30", default-features = false }
 android_logger = "0.15"
 log = "0.4"
+# Sound output (upstream `sound-output` feature): cpal 0.18's Android host is AAudio through the
+# `ndk` audio bindings; the shared driver supplies a libaaudio.so linker stub and Android runtime
+# provides the real library (API 26+; overlay minSdk is 31).
+cpal = { version = "0.18", optional = true }
