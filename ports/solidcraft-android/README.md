@@ -41,6 +41,21 @@ arboard setup script, and builds. The upstream workspace already has `apps/*` in
 membership edit is needed — the only upstream file this port touches is the root `Cargo.toml`'s
 `[patch.crates-io]` table, and only through that script.
 
+## Why android-activity is patched (16 MB `android_main` stack)
+
+Bionic gives every new pthread a 1 MB stack. SolidCraft 0.70 builds ~331 KB structs (`Session`,
+`SolveApp`) by value, so the eframe app-creator closure in `android_main` has a ~995 KB stack frame
+and `SolveApp::new` has a ~692 KB one. The thread overflowed its stack before the first frame was
+drawn: `SIGSEGV, code 2 (SEGV_ACCERR)`, `Cause: stack pointer is not in a rw map; likely due to
+stack overflow`, sp right at the guard page.
+
+`patches/solidcraft-android/upstream/android-activity-bigstack/` is a vendored copy of
+`android-activity` 0.6.1 whose only change is `pthread_attr_setstacksize(&attr, 16 * 1024 * 1024)`
+in `native_app_glue/android_native_app_glue.c` before `pthread_create`. `setup-android-activity-bigstack.sh`
+adds the `[patch.crates-io] android-activity` entry to the clone's root `Cargo.toml` (idempotent,
+same pattern as the arboard stub below). Desktop main threads have 8 MB, which is why this only
+appeared on Android.
+
 ## Why a stub for arboard
 
 `solidcraft-ui-egui` declares `arboard` (the system clipboard) under

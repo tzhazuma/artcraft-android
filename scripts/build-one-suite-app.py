@@ -33,7 +33,10 @@ EXTRA = {
         "setup_scripts": ["ports/designcraft-android/upstream/setup-rfd-stub.sh"],
     },
     "solidcraft": {
-        "setup_scripts": ["patches/solidcraft-android/upstream/setup-arboard-stub.sh"],
+        "setup_scripts": [
+            "patches/solidcraft-android/upstream/setup-arboard-stub.sh",
+            "patches/solidcraft-android/upstream/setup-android-activity-bigstack.sh",
+        ],
         # Staged builds restore a cached CARGO_TARGET_DIR on a fresh clone: make the sources look
         # older than the restored artifacts so cargo reuses them instead of rebuilding everything.
         "touch_sources_old": True,
