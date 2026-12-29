@@ -90,9 +90,10 @@ impl TouchShell {
         });
         // LightCraft's layout constants live in `theme::Tokens` (top bar, tool strip, slider rows,
         // filmstrip); `theme::apply` published them once, on the first frame. Growing the bars a
-        // little keeps their controls inside the 40 pt targets above.
+        // little keeps their controls inside the 40 pt targets above. The top bar keeps its own
+        // 42 pt height: the framework shell reserves `size.bar.title` (42 pt) for it in
+        // `app/shell.rs`, and a taller bar would be clipped by (or overdraw) that band.
         let mut tokens = lightcraft_ui_egui::theme::Tokens::get(ctx);
-        tokens.top_bar_h = tokens.top_bar_h.max(56.0);
         tokens.bottom_bar_h = tokens.bottom_bar_h.max(58.0);
         tokens.strip_w = tokens.strip_w.max(56.0);
         tokens.slider_row_h = tokens.slider_row_h.max(52.0);
@@ -365,18 +366,59 @@ fn load_prefs() -> Option<UiState> {
         Ok(b) => b,
         Err(e) => {
             log::info!("lightcraft-android: no app settings at {} ({e})", path.display());
+            mark_welcome_fix();
             return None;
         }
     };
     match serde_json::from_slice::<UiState>(&bytes) {
         Ok(ui) => {
             log::info!("lightcraft-android: app settings loaded from {}", path.display());
-            Some(ui.sanitized())
+            let mut ui = ui.sanitized();
+            reset_welcome_once(&mut ui);
+            Some(ui)
         }
         Err(e) => {
             log::warn!("lightcraft-android: app settings at {} are damaged ({e}); defaults are used", path.display());
             None
         }
+    }
+}
+
+/// A settings file from 0.13 has no `seenVersion` (it deserializes to `None`, which upstream reads
+/// as a first run — the Welcome tour), and the broken 0.23.0 shell recorded the tour as seen while
+/// it drew it white-on-white. Both deserve the (now themed) tour once after this fix; the marker
+/// next to `ui.json` keeps it to a single launch.
+fn welcome_fix_marker() -> Option<PathBuf> {
+    prefs_path().and_then(|p| p.parent().map(|dir| dir.join("android-welcome-fix-1")))
+}
+
+fn mark_welcome_fix() -> bool {
+    let Some(marker) = welcome_fix_marker() else { return false };
+    if marker.exists() {
+        return true;
+    }
+    if let Some(dir) = marker.parent()
+        && let Err(e) = std::fs::create_dir_all(dir)
+    {
+        log::warn!("lightcraft-android: cannot create {}: {e}", dir.display());
+        return false;
+    }
+    match std::fs::write(&marker, b"1") {
+        Ok(()) => true,
+        Err(e) => {
+            log::warn!("lightcraft-android: cannot write {}: {e}", marker.display());
+            false
+        }
+    }
+}
+
+fn reset_welcome_once(ui: &mut UiState) {
+    if welcome_fix_marker().is_some_and(|marker| marker.exists()) {
+        return;
+    }
+    if mark_welcome_fix() {
+        ui.seen_version = None;
+        log::info!("lightcraft-android: first launch after the Android UI fix: the welcome tour shows once");
     }
 }
 
@@ -400,14 +442,28 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 /// The phone-sized view: the photo grid (a phone cannot show the desktop's 270 pt sidebar, the
 /// 48 pt tool strip *and* a canvas), with the filmstrip kept and the panels one tap away in the
-/// palette. Applied before the saved settings, so a returned user keeps their own choices.
+/// palette / tool strip.
+///
+/// Applied **after** the saved settings on purpose: 0.23 stores the dock arrangement in
+/// `ui.docking`, and a settings file upgraded from 0.13 (or saved by the broken 0.23.0 shell)
+/// carries the desktop's three open columns, which a 411 pt phone squeezes into unreadable
+/// strips. Clearing `docking` makes the default workspace with the panels closed; the user's
+/// later panel choices are saved and restored normally.
 fn phone_layout(app: &mut LightcraftApp) {
     app.ui.view = ViewMode::PhotoGrid;
     app.ui.left_panel = false;
     app.ui.right = RightPanel::None;
     app.ui.presets = false;
     app.ui.filmstrip = true;
-    // (0.23 removed AppSettings::preview_edge; the preview size setting is the app's own now.)
+    app.ui.docking = None;
+    // Narrower than the desktop's 268/270 pt defaults: one open panel leaves the photo usable
+    // on a 411 pt wide screen (`build-extra.json` lowers the dock's minimum widths to match).
+    app.ui.left_width = 200.0;
+    app.ui.right_width = 200.0;
+    // A phone has far less memory for previews than a desktop, and the emulator has less still.
+    if app.ui.settings.preview_limit == 0 || app.ui.settings.preview_limit > 1600 {
+        app.ui.settings.preview_limit = 1600;
+    }
     app.ui.thumb_size = app.ui.thumb_size.max(160.0);
 }
 
@@ -599,7 +655,7 @@ fn android_main(app: AndroidApp) {
     let started = eframe::run_native(
         "LightCraft",
         eframe::NativeOptions { android_app: Some(app), ..Default::default() },
-        Box::new(move |_cc| {
+        Box::new(move |cc| {
             // The engine's own session: filesystem services, a system clock, the library on disk.
             let mut session = Session::new().with_fs().with_system_clock();
             let mut problem = None;
@@ -623,15 +679,29 @@ fn android_main(app: AndroidApp) {
             // The command palette's exports and the folder pickers write here.
             let (control, requests) = std::sync::mpsc::channel::<ControlRequest>();
             let mut app = LightcraftApp::new(session, services(control.clone(), activity, data_dir.clone(), exports.clone()));
-            phone_layout(&mut app);
             if let Some(ui) = prefs {
                 app.ui = ui;
             }
+            phone_layout(&mut app);
             app.ui.settings.gpu = false;
             lightcraft_ui_egui::i18n::set_language(app.ui.language);
             app.library_problem = problem;
-            app.notices.push(format!("Exports are saved to {}.", exports.display()));
+            // Upstream turns every `notices` entry into a blocking "Settings file problem" modal;
+            // this informational line belongs in the status bar, not in a dialog on every launch.
+            app.ui.status = format!("Exports are saved to {}.", exports.display());
             let app = app.with_control(requests);
+            // 0.23 draws the window shell and every dialog through the craft UI framework. The
+            // desktop host installs it on the egui context in `apps/lightcraft/src/main.rs` before
+            // the first pass (`try_install_framework`), which also pins LightCraft's dark theme
+            // onto the framework and records its font facts (`tell_framework_fonts`). Without
+            // this call the framework resolves against its fallback root (the light ArtCraft
+            // theme), so the Welcome tour paints light-surface chrome under LightCraft's
+            // dark-theme text: white-on-white, with the shell's fonts/dimensions unrecorded.
+            if let Err(e) = app.try_install_framework(&cc.egui_ctx) {
+                log::error!("lightcraft-android: the UI framework could not be installed: {e}");
+            } else {
+                log::info!("lightcraft-android: craft UI framework installed on the egui context");
+            }
             let prefs = PrefsWriter::new(&app);
             Ok(Box::new(TouchShell { inner: app, tuned: false, control, palette: false, press: None, exports, prefs }))
         }),
