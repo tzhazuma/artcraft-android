@@ -102,6 +102,7 @@ pub fn pick_media(activity: usize, data_dir: &Path, timeout: Duration) -> Vec<(S
 /// Ask the user where a save/export should land (`ACTION_CREATE_DOCUMENT`); true when a destination
 /// was chosen. The URI stays on the Java side until [`publish`] spends it.
 #[allow(unsafe_code)]
+#[allow(dead_code)]
 pub fn pick_save(activity: usize, title: &str, timeout: Duration) -> bool {
     let result = call(activity, |env, activity| {
         let title = env.new_string(title)?;
@@ -122,7 +123,54 @@ pub fn pick_save(activity: usize, title: &str, timeout: Duration) -> bool {
     result.unwrap_or(false)
 }
 
+/// The URI file the Java side writes when a save destination is chosen.
+const SAVE_URI: &str = "save-uri.txt";
+
+/// Ask the user where a save/export should land (`ACTION_CREATE_DOCUMENT`) and return the chosen
+/// `content://` URI. The Java side records the URI in `<filesDir>/save-uri.txt`; the picker runs
+/// on a background thread and this blocks until the user answers or `timeout` elapses.
+#[allow(unsafe_code)]
+pub fn pick_save_uri(activity: usize, data_dir: &Path, title: &str, timeout: Duration) -> Option<String> {
+    let uri_file = data_dir.join(SAVE_URI);
+    let _ = std::fs::remove_file(&uri_file);
+    let result = call(activity, |env, activity| {
+        let title = env.new_string(title)?;
+        env.call_method(activity, jni_str!("safPickSave"), jni_sig!("(Ljava/lang/String;)V"), &[JValue::Object(&title)])?;
+        let deadline = Instant::now() + timeout;
+        loop {
+            let done = env.call_method(activity, jni_str!("safSaveDone"), jni_sig!("()Z"), &[])?.z().unwrap_or(false);
+            if done {
+                return Ok(true);
+            }
+            if Instant::now() > deadline {
+                log::warn!("SAF: save picker timed out after {timeout:?}");
+                return Ok(false);
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    });
+    match result {
+        Some(true) => match std::fs::read_to_string(&uri_file) {
+            Ok(text) => {
+                let uri = text.trim().to_owned();
+                if uri.is_empty() {
+                    log::info!("SAF: save cancelled");
+                    None
+                } else {
+                    Some(uri)
+                }
+            }
+            Err(e) => {
+                log::info!("SAF: no save destination ({e})");
+                None
+            }
+        },
+        _ => None,
+    }
+}
+
 /// Copy a finished file to the destination chosen by [`pick_save`].
+#[allow(dead_code)]
 #[allow(unsafe_code)]
 pub fn publish(activity: usize, path: &str) -> bool {
     let result = call(activity, |env, activity| {

@@ -5,7 +5,7 @@
 //!
 //! | Desktop (`apps/photocraft/src/services.rs`) | Android (this module) |
 //! |---|---|
-//! | `rfd` file dialogs | SAF pickers ([`spawn_pick`], [`spawn_publish`]); the picked paths reach the app as an `OsEvent::Open`, the same seam Finder's double-click uses |
+//! | `file_dialog` / `Files` | the SAF pickers in [`crate::files`] (`craft::host::Files`), plus [`saf`] for the JNI bridge |
 //! | `photocraft_io::import` / `export` | the same calls (the engine's own decode/encode path) |
 //! | config dir from `app_dirs` | `AndroidApp::internal_data_path()` |
 //! | `write_atomic` | `photocraft_format::atomic_write`, plus a write-back to the SAF source when the document has one |
@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use photocraft_ui_egui::{OsEvent, Recoverable, Services};
 
+use crate::files::SafFiles;
 use crate::saf::{self, Sources};
 
 /// Where everything the app persists lives, all under `AndroidApp::internal_data_path()` (the
@@ -114,66 +115,6 @@ fn guard<T>(what: &str, f: impl FnOnce() -> Result<T, String>) -> Result<T, Stri
         .unwrap_or_else(|_| Err(format!("{what} failed with an internal error (logged); your open documents are unchanged")))
 }
 
-/// Start the SAF picker in the background; the picked (already copied) paths are queued for the
-/// app's next frame. Returns immediately — the hook's caller gets "no files" and the ordinary
-/// `open_paths` path runs when the file arrives.
-#[allow(dead_code)]
-fn spawn_pick(saf: Saf, paths: Paths, incoming: Incoming) {
-    std::thread::spawn(move || {
-        let picked = saf::pick_media(saf.activity, &paths.data, std::time::Duration::from_secs(300));
-        if picked.is_empty() {
-            log::info!("SAF: nothing picked");
-            saf.ctx.request_repaint();
-            return;
-        }
-        let mut files = Vec::with_capacity(picked.len());
-        for (local, uri) in picked {
-            saf.sources.remember(&local, &uri);
-            files.push(local);
-        }
-        log::info!("SAF: {} file(s) picked → opening", files.len());
-        incoming.push(files);
-        // An idle editor does not repaint on its own, so `os_events` would not be polled.
-        saf.ctx.request_repaint();
-    });
-}
-
-/// Ask where a save/export should land, wait for the app to finish writing the scratch file, then
-/// publish it there. Nothing is lost when the user cancels: the file stays in the export directory.
-#[allow(dead_code)]
-fn spawn_publish(saf: Saf, scratch: String) {
-    std::thread::spawn(move || {
-        let title = scratch.rsplit('/').next().unwrap_or("PhotoCraft").to_owned();
-        if !saf::pick_save(saf.activity, &title, std::time::Duration::from_secs(300)) {
-            log::info!("SAF: no save destination chosen; the file stays at {scratch}");
-            return;
-        }
-        // The app writes the file straight after the dialog: wait until it exists and its size has
-        // stopped changing for a moment (the encoder may stream into it).
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(900);
-        let (mut size, mut stable_since) = (0u64, std::time::Instant::now());
-        loop {
-            let now = std::fs::metadata(&scratch).map(|m| m.len()).unwrap_or(0);
-            if now != size {
-                size = now;
-                stable_since = std::time::Instant::now();
-            } else if size > 0 && stable_since.elapsed() > std::time::Duration::from_millis(1500) {
-                break;
-            }
-            if std::time::Instant::now() > deadline {
-                log::warn!("SAF: giving up on publishing {scratch} (nothing was written)");
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(400));
-        }
-        if saf::publish(saf.activity, &scratch) {
-            log::info!("SAF: published {scratch} ({size} bytes) to the chosen destination");
-        } else {
-            log::warn!("SAF: publishing {scratch} failed; the file stays in the export directory");
-        }
-    });
-}
-
 /// Crash recovery: background incremental `.pcraft` autosaves into `dir` (`None`: no data
 /// directory, so autosaves fail and nothing is recovered). Recovered documents keep their entries
 /// until a newer autosave replaces them or they are saved or closed — the desktop behaviour.
@@ -213,23 +154,15 @@ fn recovery_services(dir: Option<PathBuf>) -> Services {
     }
 }
 
-/// A scratch path for a save/export: the suggested name, sanitized, inside the app's export
-/// directory (the engine writes with plain file APIs, so a real path is what it needs).
-fn export_path(dir: &Path, name: &str) -> String {
-    let leaf = name.rsplit(['/', '\\']).next().unwrap_or(name);
-    let leaf = if leaf.is_empty() { "PhotoCraft" } else { leaf };
-    let path = dir.join(leaf);
-    log::info!("photocraft-android: save dialog → {}", path.display());
-    path.to_string_lossy().into_owned()
-}
-
 /// Every seam the desktop shell fills, filled for Android.
 pub fn services(paths: &Paths, saf: &Saf, incoming: &Incoming) -> Services {
     let config = paths.config();
     if let Err(e) = std::fs::create_dir_all(&config) {
         log::warn!("photocraft-android: cannot create {}: {e}", config.display());
     }
-    let prefs_file = config.join("preferences.json");
+    // 0.24 moved preferences into the craft settings store (`Services::settings`); open it in the
+    // app's private config directory so preferences, layout and theme persist across launches.
+    let settings = Some(craft::settings::SettingsStore::open_with(photocraft_engine::prefs::store_options(Some(config.as_path()))));
 
     // Every document write goes through here: crash-safe (temp file + fsync + rename), and a
     // document the user opened from their own storage is written back to it as well.
@@ -264,29 +197,26 @@ pub fn services(paths: &Paths, saf: &Saf, incoming: &Incoming) -> Services {
         }) as photocraft_ui_egui::AppendTextFn
     };
 
-    let _ = &prefs_file;
+    let files = SafFiles::new(saf.activity, paths, saf.sources.clone(), saf.ctx.clone());
     Services {
         // The engine's own importer and exporter: the desktop, the CLI, the web build and Android
         // all decode and encode through `photocraft_io`.
-        import: Some(Box::new(|name: &str, bytes: &[u8], _opts: &photocraft_io::ImportOptions| {
-            guard("Open", || photocraft_io::import(name, bytes).map(|r| (r.document, r.warnings)).map_err(|e| e.to_string()))
+        import: Some(Box::new(|name: &str, bytes: &[u8], options: &photocraft_io::ImportOptions| {
+            // Use the per-call import options (RAW defaults, SVG group depth, …) so Android imports
+            // exactly what the desktop does.
+            guard("Open", || photocraft_io::import_with_options(name, bytes, options).map(|r| (r.document, r.warnings)).map_err(|e| e.to_string()))
         })),
         export: Some(Box::new(|doc: &photocraft_doc::Document, path: &str, settings: &photocraft_ui_egui::ExportSettings| {
-            let mut opts = photocraft_io::ExportOptions::default();
-            if let Some(q) = settings.jpeg_quality {
-                opts.encode.jpeg_quality = q;
-            }
-            opts.encode.webp_lossless = settings.webp_lossless;
-            if let Some(q) = settings.webp_quality {
-                opts.encode.webp_quality = q;
-            }
-            opts.tiff_layers = settings.tiff_layers;
-            opts.xmp = if settings.xmp_all { photocraft_io::XmpEmbed::All } else { photocraft_io::XmpEmbed::None };
+            // The shared settings → IO options mapping (JPEG chroma, ICC, metadata, TIFF/DDS/TGA…),
+            // identical to the desktop shell's `export_options`.
+            let opts = settings.io_options();
             guard("Export", || photocraft_io::export(doc, path, &opts).map(|r| (r.bytes, r.warnings)).map_err(|e| e.to_string()))
         })),
+        // Native file dialogs (File ▸ Open/Save As/Export As, Place, dialog path rows): the SAF
+        // pickers behind `craft::host::Files`.
+        files: Some(Arc::new(files)),
+        settings,
         write: Some(write),
-        // 0.24 moved preferences into the craft settings store (`Services::settings`); this build
-        // does not attach one, so preferences are the session's own.
         append_text: Some(append_text),
         // The picker's results (File ▸ Open and every one-file command).
         os_events: Some(os_events),

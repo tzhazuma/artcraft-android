@@ -27,6 +27,7 @@ use photocraft_engine::Session;
 use photocraft_ui_egui::{ControlRequest, PhotocraftApp};
 use winit::platform::android::activity::AndroidApp;
 
+mod files;
 mod saf;
 mod selftest;
 mod services;
@@ -215,6 +216,18 @@ impl eframe::App for TouchShell {
         self.inner.logic(ctx, frame);
     }
 
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        self.inner.raw_input_hook(ctx, raw_input);
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        self.inner.save(storage);
+    }
+
+    fn on_exit(&mut self) {
+        self.inner.on_exit();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.inner.ui(ui, frame);
         if !self.tuned {
@@ -243,16 +256,20 @@ impl eframe::App for TouchShell {
 
 /// The phone layout: canvas first.
 ///
-/// The right dock cannot be narrower than 250 pt (`photocraft_ui_egui::panels`' `DOCK_WIDTH`), and
-/// a phone gives 411 pt of logical width — the desktop dock leaves the canvas about 110 pt, so the
-/// panels are cramped *and* the picture is unusable. The shell therefore starts with the dock's
-/// panels hidden (toolbar, options bar and canvas keep the whole screen) and puts the three panels
-/// an editor needs most in the touch palette; every other panel is one search away in PhotoCraft's
-/// own `Edit ▸ Search…` palette, and the choice is remembered like any other panel toggle.
+/// 0.24 puts the panels in the dock workspace: the default Essentials workspace docks Color,
+/// Properties, Layers and the Navigator/History/Brushes column on the end edge, whose least width
+/// is 220 pt (`registry`'s `MIN_WIDTH`) — on a 411 pt phone the canvas would be left ~100 pt wide.
+/// The shell therefore closes those dock groups at launch (the Tools rail, options bar and canvas
+/// keep the screen) and puts Layers/Color/Properties in the touch palette; every other panel is
+/// one search away in PhotoCraft's own `Edit ▸ Search…` palette, and the choice is remembered like
+/// any other panel toggle.
 fn phone_layout(app: &mut PhotocraftApp) {
-    // 0.24 moved the colour/properties/layers panels into the dock model (UiState::panels only
-    // carries the bars now). Keep PhotoCraft's own default dock on this build.
-    let _ = app;
+    for group in ["color", "properties", "layers", "navigator", "history", "brushes"] {
+        if let Err(e) = app.run("window.panel.closeGroup", serde_json::json!({ "panel": group })) {
+            log::warn!("photocraft-android: phone layout could not close the {group} group: {e}");
+        }
+    }
+    log::info!("photocraft-android: phone workspace applied (tools rail + canvas; dock panels hidden)");
 }
 
 /// Append the device's CJK font to egui's *current* fallback chain: the bundled Inter has no CJK
@@ -327,7 +344,13 @@ fn android_main(app: AndroidApp) {
         options,
         Box::new(move |cc| {
             let saf = services::Saf { activity, sources: sources.clone(), ctx: cc.egui_ctx.clone() };
-            let mut app = PhotocraftApp::new(Session::new(), services::services(&paths, &saf, &incoming));
+            // 0.24's `PhotocraftApp::new` makes a private `egui::Context::default()` and installs
+            // the runtime, fonts and theme on that one, leaving eframe's `cc.egui_ctx` empty: the
+            // window then painted in egui's stock light look. Install the craft runtime, fonts,
+            // image loaders and PhotoCraft's theme on the window's context first (the same
+            // `setup_context` + `with_context` pair the desktop app uses) and run the app on it.
+            PhotocraftApp::setup_context(&cc.egui_ctx, Default::default());
+            let mut app = PhotocraftApp::with_context(cc.egui_ctx.clone(), Session::new(), services::services(&paths, &saf, &incoming));
             if let Some(rs) = cc.wgpu_render_state.clone() {
                 // The custom WGSL canvas renderer; without a render state the CPU canvas is used.
                 app.set_wgpu(rs);

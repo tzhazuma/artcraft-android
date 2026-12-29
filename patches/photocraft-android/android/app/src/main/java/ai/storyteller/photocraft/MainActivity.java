@@ -40,6 +40,9 @@ public class MainActivity extends com.google.androidgamesdk.GameActivity {
     /** One picked path per line; the Rust side reads this and deletes it on the next pick. */
     private static final String MANIFEST = "import-manifest.txt";
 
+    /** The chosen save destination URI (empty when cancelled); Rust reads it after the picker. */
+    private static final String SAVE_URI = "save-uri.txt";
+
     private volatile boolean importDone = true;
     private volatile boolean saveDone = true;
     private volatile boolean hasSaveUri = false;
@@ -83,6 +86,11 @@ public class MainActivity extends com.google.androidgamesdk.GameActivity {
         saveDone = false;
         hasSaveUri = false;
         saveUri = null;
+        try {
+            new File(getFilesDir(), SAVE_URI).delete();
+        } catch (Throwable ignored) {
+            // A stale URI file is harmless: the result below always rewrites it.
+        }
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
@@ -154,6 +162,7 @@ public class MainActivity extends com.google.androidgamesdk.GameActivity {
             }
         } else if (requestCode == REQ_SAVE) {
             try {
+                String chosen = "";
                 if (resultCode == Activity.RESULT_OK && data != null && data.getData() != null) {
                     saveUri = data.getData();
                     // Without this the grant dies with the process, so a later publish would fail.
@@ -164,10 +173,16 @@ public class MainActivity extends com.google.androidgamesdk.GameActivity {
                         // Not every provider offers a persistable grant; the one-shot grant is enough.
                     }
                     hasSaveUri = true;
+                    chosen = saveUri.toString();
                     Log.i(TAG, "save destination " + saveUri);
                 } else {
                     Log.i(TAG, "save cancelled");
                 }
+                try (FileOutputStream out = new FileOutputStream(new File(getFilesDir(), SAVE_URI), false)) {
+                    out.write(chosen.getBytes("UTF-8"));
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "could not record the save destination", t);
             } finally {
                 saveDone = true;
             }
