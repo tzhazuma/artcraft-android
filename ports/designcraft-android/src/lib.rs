@@ -92,6 +92,11 @@ fn android_main(app: AndroidApp) {
         options,
         Box::new(move |cc| {
             *egui_ctx.lock().unwrap_or_else(PoisonError::into_inner) = Some(cc.egui_ctx.clone());
+            // Designcraft 0.23's whole interface is the craft UI framework's: its runtime installs the
+            // theme/panels/dock hooks and registers the app icon set. Without it the icons stay blank
+            // ("icon dc-... is not in the catalog") and the panels are not shown, as on the desktop
+            // shell's creation context (apps/designcraft/src/main.rs).
+            vc.install_framework(&cc.egui_ctx);
             setup_fonts(&cc.egui_ctx);
             Ok(Box::new(TouchShell::new(vc, data_dir)))
         }),
