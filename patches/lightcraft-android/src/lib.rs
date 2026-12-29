@@ -358,28 +358,30 @@ fn prefs_path() -> Option<PathBuf> {
     lightcraft_engine::camera_profiles::config_dir().map(|d| d.join("ui.json"))
 }
 
-/// The saved UI state, if any and readable. A damaged file is reported and ignored: the next save
-/// overwrites it with the defaults rather than failing every launch.
-fn load_prefs() -> Option<UiState> {
-    let path = prefs_path()?;
+/// The saved UI state, if any and readable, and whether this is the first launch after the fix
+/// (which resets the desktop-shaped layout once). A damaged file is reported and ignored: the
+/// next save overwrites it with the defaults rather than failing every launch.
+fn load_prefs() -> (Option<UiState>, bool) {
+    let Some(path) = prefs_path() else { return (None, true) };
     let bytes = match std::fs::read(&path) {
         Ok(b) => b,
         Err(e) => {
             log::info!("lightcraft-android: no app settings at {} ({e})", path.display());
             mark_welcome_fix();
-            return None;
+            return (None, true);
         }
     };
     match serde_json::from_slice::<UiState>(&bytes) {
         Ok(ui) => {
             log::info!("lightcraft-android: app settings loaded from {}", path.display());
             let mut ui = ui.sanitized();
-            reset_welcome_once(&mut ui);
-            Some(ui)
+            let reset_layout = reset_welcome_once(&mut ui);
+            (Some(ui), reset_layout)
         }
         Err(e) => {
             log::warn!("lightcraft-android: app settings at {} are damaged ({e}); defaults are used", path.display());
-            None
+            mark_welcome_fix();
+            (None, true)
         }
     }
 }
@@ -412,13 +414,17 @@ fn mark_welcome_fix() -> bool {
     }
 }
 
-fn reset_welcome_once(ui: &mut UiState) {
+/// Returns true when this was the first launch after the fix (the caller then resets the layout).
+fn reset_welcome_once(ui: &mut UiState) -> bool {
     if welcome_fix_marker().is_some_and(|marker| marker.exists()) {
-        return;
+        return false;
     }
     if mark_welcome_fix() {
         ui.seen_version = None;
         log::info!("lightcraft-android: first launch after the Android UI fix: the welcome tour shows once");
+        true
+    } else {
+        false
     }
 }
 
@@ -460,10 +466,6 @@ fn phone_layout(app: &mut LightcraftApp) {
     // on a 411 pt wide screen (`build-extra.json` lowers the dock's minimum widths to match).
     app.ui.left_width = 200.0;
     app.ui.right_width = 200.0;
-    // A phone has far less memory for previews than a desktop, and the emulator has less still.
-    if app.ui.settings.preview_limit == 0 || app.ui.settings.preview_limit > 1600 {
-        app.ui.settings.preview_limit = 1600;
-    }
     app.ui.thumb_size = app.ui.thumb_size.max(160.0);
 }
 
@@ -651,7 +653,7 @@ fn android_main(app: AndroidApp) {
     // phone's driver is the one place LightCraft has been seen to take the process down (see
     // `gpu::backend`'s init marker). Settings ▸ Performance turns it back on.
     lightcraft_engine::gpu::set_enabled(false);
-    let prefs = load_prefs();
+    let (prefs, reset_layout) = load_prefs();
     let started = eframe::run_native(
         "LightCraft",
         eframe::NativeOptions { android_app: Some(app), ..Default::default() },
@@ -682,7 +684,12 @@ fn android_main(app: AndroidApp) {
             if let Some(ui) = prefs {
                 app.ui = ui;
             }
-            phone_layout(&mut app);
+            if reset_layout {
+                phone_layout(&mut app);
+            }
+            if app.ui.settings.preview_limit == 0 || app.ui.settings.preview_limit > 1600 {
+                app.ui.settings.preview_limit = 1600;
+            }
             app.ui.settings.gpu = false;
             lightcraft_ui_egui::i18n::set_language(app.ui.language);
             app.library_problem = problem;
