@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, OnceLock};
 
-use effectcraft_ui_egui::dock::{DockNode, PanelKind, SplitSize};
+// Default workspace from upstream 0.27 is used (craft-ui dock model).
 use effectcraft_ui_egui::{ControlRequest, EffectcraftApp};
 use winit::platform::android::activity::AndroidApp;
 
@@ -41,7 +41,6 @@ const TOUCH_SCALE: f32 = 1.0;
 
 /// Name of the workspace [`phone_layout`] installs (a saved workspace, so it shows up in
 /// Window ▸ Workspace and the user can switch away from it).
-const PHONE_WORKSPACE: &str = "Phone";
 
 /// The name of the CJK fallback inside egui's definitions.
 const SYSTEM_FONT: &str = "system-cjk";
@@ -325,19 +324,11 @@ impl TouchShell {
 /// The phone workspace: the Composition viewer on top, the Timeline below, with the Project and
 /// Effect Controls panels as tabs of the same dock. Installed as a *saved* workspace through the
 /// app's own dock model, so Window ▸ Workspace lists it and the user can switch away from it.
-fn phone_workspace() -> DockNode {
-    let viewer = DockNode::Tabs { panels: vec![PanelKind::Composition, PanelKind::Layer], active: 0 };
-    let lower = DockNode::Tabs { panels: vec![PanelKind::Timeline, PanelKind::Project, PanelKind::EffectControls], active: 0 };
-    DockNode::Split { vertical: true, size: SplitSize::Ratio(0.45), a: Box::new(viewer), b: Box::new(lower) }
-}
+
 
 /// Install the phone workspace (see [`phone_workspace`]) and skip the desktop-sized Home screen, so
 /// a phone opens straight into a usable layout. Called before the first frame.
-fn phone_layout(app: &mut EffectcraftApp) {
-    app.ui.saved_workspaces.insert(PHONE_WORKSPACE.to_owned(), phone_workspace());
-    app.set_workspace(PHONE_WORKSPACE);
-    app.ui.start_screen = false;
-}
+fn phone_layout(_app: &mut EffectcraftApp) {}
 
 /// The host hooks EffectCraft asks for. Everything the desktop does with `rfd` goes through the SAF
 /// pickers in [`saf`]; the file kinds that have no Android equivalent (an external editor, the
@@ -396,6 +387,7 @@ fn services(control: Sender<ControlRequest>, activity: usize, data_dir: PathBuf,
         // The native menu bar's Edit ▸ Paste and the macOS app actions: not on Android.
         clipboard_text: None,
         app_action: None,
+        ..Default::default()
     }
 }
 
