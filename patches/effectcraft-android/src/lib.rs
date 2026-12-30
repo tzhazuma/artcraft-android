@@ -525,6 +525,13 @@ fn android_main(app: AndroidApp) {
         "EffectCraft",
         eframe::NativeOptions { android_app: Some(app), ..Default::default() },
         Box::new(move |cc| {
+            // EffectCraft 0.27 hosts its interface in the craft-ui runtime, and the desktop shell
+            // installs it on the creation context before the first pass
+            // (apps/effectcraft/src/main.rs). Without it the framework widgets fall back to egui's
+            // default light visuals (white dock tabs and status bars against EffectCraft's dark
+            // tokens) and the docks do not take pointer input.
+            effectcraft_ui_egui::framework::install(&cc.egui_ctx)?;
+            EffectcraftApp::install_ime_reset_hooks(&cc.egui_ctx);
             // The executable owns the shared device's handlers: install them before EffectCraft's
             // compositor pipelines are built, exactly as the desktop app does, so a GPU failure is
             // reported in the UI instead of taking the process down silently.
