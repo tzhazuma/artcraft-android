@@ -474,6 +474,13 @@ fn android_main(app: AndroidApp) {
         "FilmCraft",
         options,
         Box::new(move |cc| {
+            // FilmcraftApp's logic/ui/raw_input_hook already run the craft runtime's per-frame embed
+            // hooks, but only the shell can install the runtime on cc.egui_ctx once (as the desktop
+            // creator does). Without it the craft_ui.runtime egui plugin (input hook, pass begin/end,
+            // frame layers) and runtime theme environment are missing, so craft dock tabs and panels
+            // paint with light defaults and do not respond to input.
+            filmcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
+            log::info!("filmcraft-android: craft UI runtime setup done");
             let mut session = Session::default();
             if let Some(dir) = data_dir.clone() {
                 if let Err(e) = session.start_autosave(AutosaveConfig::new(dir)) {
